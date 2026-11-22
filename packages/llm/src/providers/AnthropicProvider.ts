@@ -18,7 +18,7 @@ import type {
   ToolDefinition,
 } from '../types';
 import { contentToPlainString } from '../utils/contentUtils';
-import { AnthropicModelLimits } from './anthropicModelLimits';
+import { AnthropicModelCatalog, type AnthropicModelInfo, type AnthropicThinkingOff } from './anthropicModelCatalog';
 
 export interface AnthropicProviderConfig {
   apiKey: string;
@@ -48,7 +48,7 @@ interface AnthropicMessagesRequestBody {
   system?: AnthropicSystemBlock[];
   tools?: AnthropicTool[];
   tool_choice?: { type: 'auto' | 'any' | 'none' | 'tool'; name?: string };
-  thinking?: { type: 'adaptive' | 'disabled'; display?: 'summarized' | 'omitted' };
+  thinking?: { type: 'adaptive'; display?: 'summarized' | 'omitted' } | AnthropicThinkingOff;
   output_config?: { effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' };
   fallbacks?: 'default';
 }
@@ -152,10 +152,11 @@ const ANTHROPIC_DEFAULT_MODEL = 'claude-3-sonnet-20240229';
  * Translate the pipeline's reasoning effort into Claude's thinking controls.
  *
  * Current Claude models take `output_config.effort` (an enum) and reject the older
- * `thinking.budget_tokens` with a 400; `thinking: {type:'disabled'}` is the only way
- * to turn thinking off, and the API accepts it only at effort `high` or below — so
- * `disabled` and `output_config` are never emitted together. `minimal` has no Claude
- * equivalent below `low`, so it maps there.
+ * `thinking.budget_tokens` with a 400. `none` turns thinking off with whichever value
+ * the model accepts (`thinkingOff`, from the Models API); both off values are accepted
+ * only at effort `high` or below, so they are never emitted with `output_config`. A
+ * model that cannot turn thinking off runs adaptive at `low`, its least thinking.
+ * `minimal` has no Claude equivalent below `low`, so it maps there.
  *
  * Whenever thinking is on, `display: 'summarized'` is requested: the API default is
  * `omitted`, under which thinking blocks arrive with an empty `thinking` field, so
@@ -164,12 +165,18 @@ const ANTHROPIC_DEFAULT_MODEL = 'claude-3-sonnet-20240229';
  */
 const ANTHROPIC_ADAPTIVE_THINKING = { type: 'adaptive', display: 'summarized' } as const;
 
-function mapReasoningEffortToAnthropic(
+type AnthropicThinkingControls = Pick<AnthropicMessagesRequestBody, 'thinking' | 'output_config'>;
+
+async function mapReasoningEffortToAnthropic(
   effort: AIGenerateOptions['reasoningEffort'],
-): Pick<AnthropicMessagesRequestBody, 'thinking' | 'output_config'> {
+  model: string,
+  catalog: AnthropicModelCatalog,
+): Promise<AnthropicThinkingControls> {
   switch (effort) {
-    case 'none':
-      return { thinking: { type: 'disabled' } };
+    case 'none': {
+      const off = await catalog.thinkingOff(model);
+      return off ? { thinking: off } : { thinking: ANTHROPIC_ADAPTIVE_THINKING, output_config: { effort: 'low' } };
+    }
     case 'minimal':
     case 'low':
       return { thinking: ANTHROPIC_ADAPTIVE_THINKING, output_config: { effort: 'low' } };
@@ -351,8 +358,8 @@ export class AnthropicProvider extends AIProvider implements LLMCapability, Visi
    */
   private historyCacheAnchors = new Map<string, number>();
   private static readonly MAX_CACHE_ANCHORS = 100;
-  private readonly modelLimits = new AnthropicModelLimits((model) =>
-    this.httpClient.get<{ max_tokens: number }>(`/models/${encodeURIComponent(model)}`),
+  private readonly models = new AnthropicModelCatalog((model) =>
+    this.httpClient.get<AnthropicModelInfo>(`/models/${encodeURIComponent(model)}`),
   );
 
   constructor(config: AnthropicProviderConfig) {
@@ -441,12 +448,13 @@ export class AnthropicProvider extends AIProvider implements LLMCapability, Visi
 
     try {
       logger.info(`[STATS] [AnthropicProvider] Generating with model: ${model}`);
-      const maxTokens = await this.modelLimits.maxTokens(model, options?.maxTokens ?? this.config.defaultMaxTokens);
+      const maxTokens = await this.models.maxTokens(model, options?.maxTokens ?? this.config.defaultMaxTokens);
 
       let messages = await this.buildAnthropicMessages(prompt, options);
       this.addHistoryCacheBreakpoint(messages, options);
       const tools = this.buildAnthropicTools(options);
       const explicitSystem = this.buildAnthropicSystemPrompt(options);
+      const thinkingControls = await mapReasoningEffortToAnthropic(options?.reasoningEffort, model, this.models);
       let data: AnthropicMessagesResponse | null = null;
       // A pause_turn continuation returns only the blocks written after the pause, so
       // the turn is every response's content in order.
@@ -457,7 +465,7 @@ export class AnthropicProvider extends AIProvider implements LLMCapability, Visi
           model,
           max_tokens: maxTokens,
           messages,
-          ...mapReasoningEffortToAnthropic(options?.reasoningEffort),
+          ...thinkingControls,
           fallbacks: ANTHROPIC_FALLBACKS,
         };
         if (explicitSystem?.length) {
@@ -535,7 +543,7 @@ export class AnthropicProvider extends AIProvider implements LLMCapability, Visi
 
     try {
       logger.info(`[STATS] [AnthropicProvider] Generating stream with model: ${model}`);
-      const maxTokens = await this.modelLimits.maxTokens(model, options?.maxTokens ?? this.config.defaultMaxTokens);
+      const maxTokens = await this.models.maxTokens(model, options?.maxTokens ?? this.config.defaultMaxTokens);
 
       const messages = await this.buildAnthropicMessages(prompt, options);
       this.addHistoryCacheBreakpoint(messages, options);
@@ -547,7 +555,7 @@ export class AnthropicProvider extends AIProvider implements LLMCapability, Visi
         max_tokens: maxTokens,
         messages,
         stream: true,
-        ...mapReasoningEffortToAnthropic(options?.reasoningEffort),
+        ...(await mapReasoningEffortToAnthropic(options?.reasoningEffort, model, this.models)),
         fallbacks: ANTHROPIC_FALLBACKS,
       };
       const explicitSystemStream = this.buildAnthropicSystemPrompt(options);
@@ -634,7 +642,7 @@ export class AnthropicProvider extends AIProvider implements LLMCapability, Visi
 
     try {
       logger.info(`[STATS] [AnthropicProvider] Generating with vision, model: ${model}`);
-      const maxTokens = await this.modelLimits.maxTokens(model, options?.maxTokens ?? this.config.defaultMaxTokens);
+      const maxTokens = await this.models.maxTokens(model, options?.maxTokens ?? this.config.defaultMaxTokens);
 
       // Build content array with text and images
       const content: AnthropicContentBlock[] = [{ type: 'text', text: prompt }];

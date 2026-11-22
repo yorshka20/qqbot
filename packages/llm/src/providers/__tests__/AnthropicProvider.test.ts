@@ -9,12 +9,38 @@ import { ProviderRefusalError } from '../../errors';
 import { AnthropicProvider } from '../AnthropicProvider';
 
 interface CapturedBody {
+  model: string;
   messages: Array<{ role: string; content: unknown }>;
   max_tokens: number;
   fallbacks?: unknown;
+  thinking?: unknown;
+  output_config?: unknown;
 }
 
 const MODEL_OUTPUT_CEILING = 64_000;
+
+/** Thinking-off support per model, as the Models API reports it. */
+const THINKING_OFF_SUPPORT: Record<string, { disabled: boolean; between_tools: boolean }> = {
+  'claude-sonnet-4-6': { disabled: true, between_tools: false },
+  'claude-sonnet-5-5': { disabled: false, between_tools: true },
+  'claude-opus-5-5': { disabled: false, between_tools: false },
+};
+
+function modelRecord(path: string) {
+  const model = decodeURIComponent(path.replace('/models/', ''));
+  const off = THINKING_OFF_SUPPORT[model];
+  return {
+    max_tokens: MODEL_OUTPUT_CEILING,
+    capabilities: {
+      thinking: {
+        types: {
+          disabled: { supported: off.disabled },
+          between_tools: { supported: off.between_tools },
+        },
+      },
+    },
+  };
+}
 
 /**
  * Stub the HTTP layer: no network, canned response, request bodies captured. `get` is
@@ -31,7 +57,7 @@ function providerReturning(response: unknown): {
   (provider as unknown as { httpClient: object }).httpClient = {
     get: async (path: string) => {
       modelLookups.push(path);
-      return { max_tokens: MODEL_OUTPUT_CEILING };
+      return modelRecord(path);
     },
     post: async (_path: string, body: unknown) => {
       bodies.push(body as CapturedBody);
@@ -151,7 +177,7 @@ function providerReturningSequence(responses: unknown[]): AnthropicProvider {
   const provider = new AnthropicProvider({ apiKey: 'test-key', model: 'claude-sonnet-4-6' });
   let call = 0;
   (provider as unknown as { httpClient: object }).httpClient = {
-    get: async () => ({ max_tokens: MODEL_OUTPUT_CEILING }),
+    get: async (path: string) => modelRecord(path),
     post: async () => responses[call++],
   };
   return provider;
@@ -293,5 +319,28 @@ describe('AnthropicProvider output budget', () => {
     await provider.generate('问题', { maxTokens: 300 });
 
     expect(bodies[0].max_tokens).toBe(300);
+  });
+});
+
+describe('AnthropicProvider thinking off', () => {
+  const ok = {
+    content: [{ type: 'text', text: 'ok' }],
+    usage: { input_tokens: 10, output_tokens: 1 },
+    stop_reason: 'end_turn',
+  };
+
+  it.each([
+    ['claude-sonnet-4-6', { thinking: { type: 'disabled' } }],
+    ['claude-sonnet-5-5', { thinking: { type: 'between_tools' } }],
+    ['claude-opus-5-5', { thinking: { type: 'adaptive', display: 'summarized' }, output_config: { effort: 'low' } }],
+  ])('turns thinking off on %s the way the Models API says it accepts', async (model, expected) => {
+    const { provider, bodies } = providerReturning({ ...ok, model });
+
+    await provider.generate('问题', { model, reasoningEffort: 'none' });
+
+    expect({ thinking: bodies[0].thinking, output_config: bodies[0].output_config }).toEqual({
+      output_config: undefined,
+      ...expected,
+    });
   });
 });

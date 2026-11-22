@@ -33,9 +33,12 @@ const CAPTURED = new Error('request captured');
 
 function captureHttpPost(provider: AIProvider): unknown[] {
   const bodies: unknown[] = [];
-  // `get` answers the Anthropic Models API lookup of the model's output ceiling.
+  // `get` answers the Anthropic Models API lookup of the model's record.
   (provider as unknown as { httpClient: object }).httpClient = {
-    get: async () => ({ max_tokens: 128_000 }),
+    get: async () => ({
+      max_tokens: 128_000,
+      capabilities: { thinking: { types: { disabled: { supported: true }, between_tools: { supported: false } } } },
+    }),
     post: async (_path: string, body: unknown) => {
       bodies.push(body);
       throw CAPTURED;

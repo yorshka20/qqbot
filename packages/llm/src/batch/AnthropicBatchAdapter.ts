@@ -8,7 +8,7 @@
 // - Processing target: 24 hours (usually < 1 hour)
 
 import { HttpClient, logger } from '@qqbot/shared';
-import { AnthropicModelLimits } from '../providers/anthropicModelLimits';
+import { AnthropicModelCatalog, type AnthropicModelInfo } from '../providers/anthropicModelCatalog';
 import type { BatchAdapter, BatchJob, BatchJobStatus, BatchRequest, BatchResult } from './types';
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -71,8 +71,8 @@ const DEFAULT_MODEL = 'claude-sonnet-4-6';
 export class AnthropicBatchAdapter implements BatchAdapter {
   readonly providerName = 'anthropic';
   private httpClient: HttpClient;
-  private readonly modelLimits = new AnthropicModelLimits((model) =>
-    this.httpClient.get<{ max_tokens: number }>(`/models/${encodeURIComponent(model)}`),
+  private readonly models = new AnthropicModelCatalog((model) =>
+    this.httpClient.get<AnthropicModelInfo>(`/models/${encodeURIComponent(model)}`),
   );
 
   constructor(apiKey: string) {
@@ -97,7 +97,7 @@ export class AnthropicBatchAdapter implements BatchAdapter {
           custom_id: req.customId,
           params: {
             model: requestModel,
-            max_tokens: await this.modelLimits.maxTokens(requestModel, req.options?.maxTokens),
+            max_tokens: await this.models.maxTokens(requestModel, req.options?.maxTokens),
             temperature: req.options?.temperature,
             messages: [{ role: 'user', content: req.prompt }],
           },

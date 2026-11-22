@@ -16,7 +16,10 @@ const IMAGE: VisionImage = {
 
 function fakeHttp(provider: object, response: unknown): void {
   (provider as { httpClient: unknown }).httpClient = {
-    get: async () => ({ max_tokens: 128_000 }),
+    get: async () => ({
+      max_tokens: 128_000,
+      capabilities: { thinking: { types: { disabled: { supported: true }, between_tools: { supported: false } } } },
+    }),
     post: async () => response,
   };
 }
