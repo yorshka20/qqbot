@@ -686,7 +686,7 @@ delivery actions with non-overlapping semantics:
 
 Tool-round text and `send_message` both go through `ConversationMessageSender`: the target comes from
 the hook context, leaked tool-call blocks are stripped and `[表情:名字]` /
-`[表情：名字]` expanded as in `ReplyPrepareSystem`, and the delivered text is
+`[表情：名字]` (plus `@<QQ号>` in a group) expanded through `expandInlineMarkers` as in `ReplyPrepareSystem`, and the delivered text is
 persisted in canonical form via `ConversationHistoryService.appendBotMessageToSession`
 — these sends bypass SendSystem, so nothing else would record them.
 

@@ -329,6 +329,7 @@ Non-obvious specifics that are easy to get wrong:
 - **Reply trigger**: centralized in `MessageTriggerPlugin`; the type lives on `replyTriggerType` (`at` | `reaction` | `wakeWordConfig` | `wakeWordPreference` | `providerName`).
 - **Whitelist config**: per-group limited permissions use the `groups` key (array of `{ id, capabilities }`). `groupIds` must stay a plain string array — putting objects there breaks lookup.
 - **QQ faces**: `[表情:名字]` is the canonical text form of a `face` segment in both directions — inbound rendering, the marker the LLM writes, and what lands in history. The name↔id table is `packages/bot/src/message/qqFaces.json`; never hand-write a face list beside it.
+- **Mentions (@)**: `@<QQ号>` is the canonical text form of an `at` segment in both directions — inbound rendering, the marker the LLM writes (`prompts/llm/mention_usage.txt`, groups only), and history. `expandInlineMarkers` (`packages/bot/src/message/inlineMarkers.ts`) is the one entry that expands it together with face markers; in a private chat it stays text.
 - **Reactions (贴表情)**: every reaction goes through `ReactionPlugin.react()`, which owns the whitelist capability check and the per-group cooldown. Callers (the `react` tool, proactive analysis) never send one directly.
 
 ## Where Conventions Live

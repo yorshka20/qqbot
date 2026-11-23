@@ -5,13 +5,14 @@ import { stripLeakedToolCalls } from '@/ai/utils/textToolCalls';
 import { MessageAPI } from '@/api/methods/MessageAPI';
 import { ConversationHistoryService } from '@/conversation/history/ConversationHistoryService';
 import type { HookContext } from '@/hooks/types';
-import { expandFaceMarkers } from '@/message/qqFace';
+import { expandInlineMarkers } from '@/message/inlineMarkers';
 import { parseDeliveryMarkers } from '@/utils/contentMarkers';
 
 /**
  * Sends model-written text into the conversation a hook context came from, immediately,
  * outside the reply pipeline's PREPARE / SEND stages. It applies the same text cleanup
- * PREPARE gives a reply (leaked tool-call blocks stripped, `[表情:名字]` expanded) and
+ * PREPARE gives a reply (leaked tool-call blocks stripped, `[表情:名字]` and, in a group,
+ * `@<QQ号>` expanded) and
  * writes the delivered message to that session's history, because a send that bypasses
  * SendSystem never reaches `onMessageSent` — without the write, the next turn's LLM would
  * see a conversation missing its own words.
@@ -27,14 +28,16 @@ export class ConversationMessageSender {
   ) {}
 
   /**
-   * Returns the delivered text in canonical form (faces as `[表情:名字]`), or null when
+   * Returns the delivered text in canonical form (faces as `[表情:名字]`, mentions as `@<QQ号>`), or null when
    * nothing sendable is left after cleanup. Throws when the send itself fails.
    * `viaTool` marks the history row with the tool that sent it.
    */
   async sendText(context: HookContext, text: string, viaTool?: string): Promise<string | null> {
-    const { segments, unresolved } = expandFaceMarkers(parseDeliveryMarkers(stripLeakedToolCalls(text)).text);
-    if (unresolved.length > 0) {
-      logger.warn(`[ConversationMessageSender] Dropped unknown face marker(s): ${unresolved.join(', ')}`);
+    const { segments, unresolvedFaces } = expandInlineMarkers(parseDeliveryMarkers(stripLeakedToolCalls(text)).text, {
+      mentions: context.message.messageType === 'group',
+    });
+    if (unresolvedFaces.length > 0) {
+      logger.warn(`[ConversationMessageSender] Dropped unknown face marker(s): ${unresolvedFaces.join(', ')}`);
     }
     const delivered = extractTextFromSegments(segments);
     if (!delivered) {

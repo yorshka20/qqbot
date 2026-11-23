@@ -8,8 +8,8 @@ import { hasReply } from '@/context/HookContextHelpers';
 import type { System } from '@/core/system';
 import { SystemPriority, SystemStage } from '@/core/system';
 import type { HookContext } from '@/hooks/types';
+import { expandInlineMarkers } from '@/message/inlineMarkers';
 import { MessageUtils } from '@/message/MessageUtils';
-import { expandFaceMarkers } from '@/message/qqFace';
 import type { MessageSegment } from '@/message/types';
 import { getProtocolAdapter, isProtocolRegistered } from '@/protocol/ProtocolRegistry';
 
@@ -18,8 +18,8 @@ import { getProtocolAdapter, isProtocolRegistered } from '@/protocol/ProtocolReg
  * Runs in the PREPARE stage after PROCESS. Applies uniform post-processing to all replies
  * regardless of source (command, AI, plugin):
  *
- * 1. Text cleanup: strip leaked tool call artifacts (<tool_call> / <tool_result> blocks) and expand
- *    `[表情:名字]` markers into face segments
+ * 1. Text cleanup: strip leaked tool call artifacts (<tool_call> / <tool_result> blocks), expand
+ *    `[表情:名字]` markers into face segments and, in a group, `@<QQ号>` into at segments
  * 2. sendAsForward resolution: compute once based on final reply segments and group config
  */
 export class ReplyPrepareSystem implements System {
@@ -45,7 +45,7 @@ export class ReplyPrepareSystem implements System {
 
   /**
    * Strip leaked tool call artifacts from text segments, then expand `[表情:名字]` markers
-   * into face segments.
+   * into face segments and, in a group, `@<QQ号>` into at segments.
    *
    * Both are text-level rewrites every reply source needs, which is why they run here rather
    * than on the AI path: a command or plugin reply carrying a marker has to expand too, or the
@@ -58,6 +58,7 @@ export class ReplyPrepareSystem implements System {
     const unresolvedFaces: string[] = [];
     let cleaned = false;
     let expandedFaces = 0;
+    const mentions = context.message.messageType === 'group';
 
     for (const segment of reply.segments) {
       if (segment.type !== 'text' || !segment.data.text) {
@@ -70,7 +71,7 @@ export class ReplyPrepareSystem implements System {
         cleaned = true;
       }
 
-      const { segments: expanded, unresolved } = expandFaceMarkers(text);
+      const { segments: expanded, unresolvedFaces: unresolved } = expandInlineMarkers(text, { mentions });
       unresolvedFaces.push(...unresolved);
       expandedFaces += expanded.filter((s) => s.type === 'face').length;
       rebuilt.push(...expanded);

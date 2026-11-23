@@ -12,6 +12,7 @@ import { PromptInitializer } from '@/ai/prompt/PromptInitializer';
 import type { PromptManager } from '@/ai/prompt/PromptManager';
 import { createBaselineProducer } from '@/ai/prompt/producers/BaselineProducer';
 import { createFaceUsageProducer } from '@/ai/prompt/producers/FaceUsageProducer';
+import { createMentionUsageProducer } from '@/ai/prompt/producers/MentionUsageProducer';
 import { createModelIdentityProducer } from '@/ai/prompt/producers/ModelIdentityProducer';
 import { createProviderPatchProducer } from '@/ai/prompt/producers/ProviderPatchProducer';
 import { createSceneProducer } from '@/ai/prompt/producers/SceneProducer';
@@ -167,9 +168,10 @@ export async function bootstrapApp(configPath?: string): Promise<BootstrapResult
     registry.register(createProviderPatchProducer({ promptManager }));
     registry.register(createSceneProducer({ promptManager, wakeWords }));
     registry.register(createFaceUsageProducer({ promptManager }));
+    registry.register(createMentionUsageProducer({ promptManager }));
     registry.register(createToolInstructProducer({ promptManager }));
     logger.info(
-      '[Bootstrap] Core prompt producers registered (baseline, model-identity, provider-patch, scene, face-usage, tool-instruct)',
+      '[Bootstrap] Core prompt producers registered (baseline, model-identity, provider-patch, scene, face-usage, mention-usage, tool-instruct)',
     );
   }
 

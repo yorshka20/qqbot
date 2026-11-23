@@ -169,8 +169,11 @@ export function extractTextFromSegments(segments: MessageSegment[]): string {
       if (segment.type === 'text') {
         return segment.data.text;
       }
-      // A face carries meaning the way a word does, and this feeds what gets persisted as
-      // "what the bot said". Dropping it would erase the face from the model's own history.
+      // A face or a mention carries meaning the way a word does, and this feeds what gets
+      // persisted as "what the bot said". Dropping it would erase it from the model's own history.
+      if (segment.type === 'at') {
+        return `@${segment.data.qq}`;
+      }
       return segment.type === 'face' ? renderFaceToken(segment.data.id) : '';
     })
     .join('');
