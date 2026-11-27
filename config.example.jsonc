@@ -1273,20 +1273,20 @@
   // to judge relevance from the conversation. `lookup_meme` uses the same
   // endpoint for one term plus GET /api/v1/chat/entities/{key}/examples.
   //
-  //   「牢大」· 一写多义
-  //   ① 梗 · 2023-04 起 · 近 30 天 13 例
-  //     释义（未核对）：网络流行称呼……
-  //     用法：
-  //     - 弹幕：……
-  //   ② 人物「科比·布莱恩特」· 又作 Man! · 2023-04 起 · 近 30 天 31 例
-  //     释义：……
+  //   ### 牢大
+  //   这个词有 2 个意思，结合对话判断说的是哪一个：
   //
-  //   「GTA6」· 无词条
-  //   视频里的说法：「……」（1 个视频）
+  //   【意思 1】梗
+  //   热度：最早见于 2023-04，共 223 条用例，近 30 天 13 条
+  //   释义（未核对，可能不准）：……
+  //   真实用例：
+  //   - [弹幕] ……
   //
-  //   可接的梗（常和上面的话题一起出现，用不用自己定）：
-  //   - 「零元购」接「雌雄大盗」：……（未核对）
-  //     评论：……
+  //   【意思 2】人物：科比·布莱恩特
+  //   别名：Man!
+  //   ……
+  //
+  //   ### 可以顺带接的梗（可选，不合适就不用）
   //
   // Distinct from `videoKnowledge` above (which submits /analyze + /ingest
   // tasks for bilibili video analysis). Both can point at the same VKB

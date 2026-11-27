@@ -28,7 +28,7 @@ function term(overrides: Partial<VKBTerm>): VKBTerm {
 }
 
 describe('renderGlossary', () => {
-  it('renders a single-meaning term with header, definition and sourced examples', () => {
+  it('renders a single-meaning term as labelled lines with sourced examples', () => {
     const out = renderGlossary(
       [
         term({
@@ -47,18 +47,19 @@ describe('renderGlossary', () => {
     );
     expect(out).toBe(
       [
-        '「甲梗」· 梗 · 2024-03 起 · 近 30 天 4 例',
+        '### 甲梗（梗）',
+        '热度：最早见于 2024-03，共 10 条用例，近 30 天 4 条',
         '释义：测试用的梗释义。',
-        '用法：',
-        '- 弹幕：甲梗来了',
-        '- 评论：楼主说 甲梗',
-        '  ↳ 回复：我也是甲梗',
+        '真实用例：',
+        '- [弹幕] 甲梗来了',
+        '- [评论] 楼主说 甲梗',
+        '  有人回复：我也是甲梗',
       ].join('\n'),
     );
     expect(out).not.toContain('测试用户甲');
   });
 
-  it('lists several meanings as ①② and marks unchecked definitions', () => {
+  it('lists several meanings with their own fields and marks unchecked definitions', () => {
     const out = renderGlossary(
       [
         term({
@@ -72,7 +73,6 @@ describe('renderGlossary', () => {
               variants: ['乙', '小乙'],
               recent_cases_30d: 0,
               definition: undefined,
-              examples: [],
             }),
           ],
         }),
@@ -80,14 +80,12 @@ describe('renderGlossary', () => {
       [],
       options,
     );
-    expect(out).toContain('「乙」· 一写多义');
-    expect(out).toContain('① 梗 · 2024-03 起');
-    expect(out).toContain('  释义（未核对）：测试用的梗释义。');
-    expect(out).toContain('② 人物「乙某人」· 又作 小乙 · 2024-03 起 · 近 30 天没人用');
-    expect(out).toContain('  释义：暂无');
+    expect(out).toStartWith('### 乙\n这个词有 2 个意思，结合对话判断说的是哪一个：\n\n【意思 1】梗\n');
+    expect(out).toContain('释义（未核对，可能不准）：测试用的梗释义。');
+    expect(out).toContain('【意思 2】人物：乙某人\n别名：小乙\n热度：最早见于 2024-03，共 10 条用例，近 30 天没有新用例\n释义：暂无');
   });
 
-  it('renders a sayings-only name and keeps definition-less terms', () => {
+  it('drops meanings with nothing to show and renders a sayings-only name', () => {
     const out = renderGlossary(
       [
         term({
@@ -99,23 +97,49 @@ describe('renderGlossary', () => {
             { claim: '丙6 跳票了。', videos: 1 },
           ],
         }),
-        term({ surface: '丁', senses: [sense({ name: '丁', definition: undefined })], sayings: [{ claim: '丁是个说法。', videos: 2 }] }),
+        term({
+          surface: '丁',
+          senses: [sense({ name: '丁', definition: undefined, examples: [], cases: 0, first_seen: undefined })],
+        }),
       ],
       [],
       options,
     );
-    expect(out).toContain('「丙6」· 无词条\n视频里的说法：「丙6 是一款游戏。」（3 个视频）；「丙6 跳票了。」（1 个视频）');
-    expect(out).toContain('释义：暂无');
-    expect(out).toContain('视频里的说法：「丁是个说法。」（2 个视频）');
+    expect(out).toBe(
+      ['### 丙6', '没有词条，只知道视频里有这些说法：', '- 丙6 是一款游戏。（3 个视频这么说）', '- 丙6 跳票了。（1 个视频这么说）'].join(
+        '\n',
+      ),
+    );
   });
 
-  it('flags semantic hits and never renders scores', () => {
+  it('keeps a definition-less meaning that has sayings', () => {
+    const out = renderGlossary(
+      [term({ senses: [sense({ definition: undefined })], sayings: [{ claim: '甲梗是个说法。', videos: 2 }] })],
+      [],
+      options,
+    );
+    expect(out).toContain('释义：暂无');
+    expect(out).toEndWith('视频里的说法：\n- 甲梗是个说法。（2 个视频这么说）');
+  });
+
+  it('warns on semantic hits and never renders scores', () => {
     const out = renderGlossary([term({ match: 'semantic', start: -1, score: 0.91 })], [], options);
-    expect(out).toContain('「甲梗」· 可能相关（原话里没有这个词） · 梗');
+    expect(out).toContain('### 甲梗（梗）\n注意：原话里没有这个词，是按意思找到的，很可能无关。');
     expect(out).not.toContain('0.91');
   });
 
-  it('appends riffs, capped by maxRiffs, and truncates long examples', () => {
+  it('renders definitions whole but truncates long examples', () => {
+    const long = '长'.repeat(300);
+    const out = renderGlossary(
+      [term({ senses: [sense({ definition: long, examples: [example(1, '很'.repeat(60))] })] })],
+      [],
+      { maxExampleLen: 10, maxRiffs: 2 },
+    );
+    expect(out).toContain(`释义：${long}`);
+    expect(out).toContain(`- [弹幕] ${'很'.repeat(9)}…`);
+  });
+
+  it('appends riffs capped by maxRiffs', () => {
     const riff = (name: string): VKBRiff => ({
       key: `meme:${name}`,
       name,
@@ -124,20 +148,20 @@ describe('renderGlossary', () => {
       for: '甲梗',
       via: 'same_videos',
       recent_cases_30d: 9,
-      example: example(9, '很'.repeat(60)),
+      example: example(9, '戊来了'),
     });
-    const out = renderGlossary([term({})], [riff('戊'), riff('己')], { maxExampleLen: 10, maxRiffs: 1 });
-    expect(out).toContain('可接的梗');
-    expect(out).toContain('- 「戊」接「甲梗」：可接的梗释义（未核对）');
-    expect(out).toContain(`  弹幕：${'很'.repeat(9)}…`);
-    expect(out).not.toContain('「己」');
+    const out = renderGlossary([term({})], [riff('戊'), riff('己')], { ...options, maxRiffs: 1 });
+    expect(out).toContain(
+      '### 可以顺带接的梗（可选，不合适就不用）\n\n戊（常和「甲梗」一起出现）\n释义（未核对，可能不准）：可接的梗释义\n真实用例：\n- [弹幕] 戊来了',
+    );
+    expect(out).not.toContain('己');
   });
 
   it('merges extra examples without repeating ones already shown', () => {
     const extra = new Map([['meme:00000001', [example(1, '甲梗来了'), example(5, '更多甲梗')]]]);
     const out = renderGlossary([term({})], [], options, extra);
     expect(out.match(/甲梗来了/g)?.length).toBe(1);
-    expect(out).toContain('- 弹幕：更多甲梗');
+    expect(out).toContain('- [弹幕] 更多甲梗');
   });
 
   it('returns empty for no terms, even when riffs exist', () => {

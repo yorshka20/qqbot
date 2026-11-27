@@ -108,8 +108,8 @@ describe('VKBContextEngine', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0].body).toEqual({ query: '甲梗这一块', max_terms: 4, max_examples: 2 });
     expect(seen[0].auth).toStartWith('Bearer ');
-    expect(glossary).toContain('「甲梗」· 梗');
-    expect(glossary).toContain('- 弹幕：甲梗来了');
+    expect(glossary).toContain('### 甲梗（梗）');
+    expect(glossary).toContain('- [弹幕] 甲梗来了');
   });
 
   it('lookupTerm asks for one term and adds examples from /examples', async () => {
@@ -117,7 +117,7 @@ describe('VKBContextEngine', () => {
 
     expect(seen.map((s) => s.path)).toEqual(['/api/v1/chat/context', '/api/v1/chat/entities/meme%3A00000001/examples?limit=3']);
     expect(seen[0].body).toMatchObject({ query: '甲梗', max_terms: 1 });
-    expect(glossary).toContain('- 评论：又一个甲梗');
+    expect(glossary).toContain('- [评论] 又一个甲梗');
   });
 
   it('re-mints the token once on 401', async () => {
@@ -129,7 +129,7 @@ describe('VKBContextEngine', () => {
 
     const glossary = await engine.fetchGlossary('甲梗');
 
-    expect(glossary).toContain('「甲梗」');
+    expect(glossary).toContain('### 甲梗');
     expect(mintCount).toBe(2);
     expect(seen.map((s) => s.auth)).toEqual([`Bearer ${firstToken}`, expect.not.stringContaining(firstToken)]);
   });

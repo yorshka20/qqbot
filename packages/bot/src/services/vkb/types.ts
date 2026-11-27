@@ -27,8 +27,8 @@ export interface VKBSense {
   variants?: string[];
   definition?: string;
   definition_checked: boolean;
-  /** `YYYY-MM` of the earliest video with a use. */
-  first_seen: string;
+  /** `YYYY-MM` of the earliest video with a use; absent when there is none. */
+  first_seen?: string;
   cases: number;
   recent_cases_30d: number;
   examples: VKBExample[];
