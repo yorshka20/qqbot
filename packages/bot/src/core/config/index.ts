@@ -77,7 +77,7 @@ export type {
 } from './types/protocol';
 export type { TTSConfig } from './types/tts';
 export type { VideoKnowledgeConfig } from './types/videoKnowledge';
-export type { VKBContextEngineConfig, VKBContextEngineScope } from './types/vkbContextEngine';
+export type { VKBContextEngineConfig } from './types/vkbContextEngine';
 
 export interface BotConfig {
   agenda?: AgendaConfig;

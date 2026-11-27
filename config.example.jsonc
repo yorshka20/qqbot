@@ -1266,45 +1266,32 @@
   },
   // VKB Context Engine — per-message glossary retrieval for prompt injection.
   //
-  // Calls VKB's POST /api/v1/chat/evidence-preview, then projects the
-  // returned data into a chat-LLM-friendly <glossary> block with three
-  // signals per user message: term definitions, related concepts, and
-  // real-world usage examples. The block is injected alongside
-  // <memory_context> / <rag_context> in the final user message.
+  // Calls VKB's POST /api/v1/chat/context, which lists every name VKB knows
+  // that literally occurs in the user message (vector fallback only when none
+  // does), and renders it into a <glossary> block next to <memory_context> /
+  // <rag_context>. Hits carry no relevance score — the prompt tells the LLM
+  // to judge relevance from the conversation. `lookup_meme` uses the same
+  // endpoint for one term plus GET /api/v1/chat/entities/{key}/examples.
   //
-  // What the LLM sees (no VKB-internal vocab — never "entity" / "video" /
-  // "bvid" / "graph"). The bracketed number after each term is VKB's
-  // relevance score — left for the LLM to weigh (no qqbot-side filter).
-  // Structured into `### 词条` blocks for definition, `---` separator,
-  // then `### 示例语境` block for style-fewshot:
+  //   「牢大」· 一写多义
+  //   ① 梗 · 2023-04 起 · 近 30 天 13 例
+  //     释义（未核对）：网络流行称呼……
+  //     用法：
+  //     - 弹幕：……
+  //   ② 人物「科比·布莱恩特」· 又作 Man! · 2023-04 起 · 近 30 天 31 例
+  //     释义：……
   //
-  //   ### 鸡你太美  (相关度 0.82)
-  //   释义: 出自蔡徐坤打篮球时哼唱"只因你太美",ikun 衍生梗
-  //   关联: ikun / 蔡徐坤
+  //   「GTA6」· 无词条
+  //   视频里的说法：「……」（1 个视频）
   //
-  //   ### ikun  (相关度 0.71)
-  //   释义: 蔡徐坤粉丝群体自称,源于"爱坤"
-  //   关联: 鸡你太美
-  //
-  //   ---
-  //
-  //   ### 示例语境(梗的玩法参考 —— 可直接套用其中的梗词与句式融入对话)
-  //   - "他刚才那段舞,鸡你太美啊"
-  //   - "我是 ikun,坤坤 yyds"
-  //
-  // The 示例语境 section is a meme-usage anchor — base.system tells the
-  // LLM that 玩梗 inherently means reusing the same phrasings, so it can
-  // freely copy 梗词/句式 (even whole lines) when they fit the moment,
-  // not just "imitate the register abstractly".
+  //   可接的梗（常和上面的话题一起出现，用不用自己定）：
+  //   - 「零元购」接「雌雄大盗」：……（未核对）
+  //     评论：……
   //
   // Distinct from `videoKnowledge` above (which submits /analyze + /ingest
   // tasks for bilibili video analysis). Both can point at the same VKB
   // instance — they cover different endpoint surfaces with different
   // consumers.
-  //
-  // Uses evidence-preview (not evidence-qa) on purpose: VKB's QA endpoint
-  // runs its own LLM call, which would double token cost + latency for
-  // augmentation we already feed into qqbot's own LLM.
   "vkbContextEngine": {
     "enabled": false,
     "baseURL": "http://localhost:8080",
@@ -1320,34 +1307,22 @@
     //        -H 'Content-Type: application/json' \
     //        -d '{"password":"<access_password>"}'
     // "authToken": "eyJleHAiOjE3...",
-    // Retrieval scope hint. Default "chat_qa".
-    //   chat_qa | pipeline_enrichment | knowledge_extraction
-    "scope": "chat_qa",
-    // Token budget for VKB to truncate the EvidencePack at. Default 1200 —
-    // smaller than VKB's own default (2500) because this is augmentation,
-    // not the whole prompt. Min 100.
-    "tokenBudget": 1200,
     // Per-request timeout in milliseconds. Default 3000 — kept tight because
     // this runs in parallel with memory + RAG on every user message; we'd
-    // rather drop the augmentation than block the reply.
+    // rather drop the augmentation than block the reply. A message with no
+    // name hit takes VKB's vector fallback (one embedding call, ~0.2–1 s).
     "timeoutMs": 3000,
-    // Glossary caps. No relevance floor on the qqbot side — the score
-    // (e.g. [0.82]) is rendered into each term line and the LLM weighs
-    // it. Token budget rough estimate at defaults: ~5×60 (term lines) +
-    // 3×20 (usage examples) ≈ 360 tokens, well under tokenBudget.
+    // Terms per message (VKB's max_terms, server cap 20). VKB keeps entity
+    // hits over sayings-only names and longer names over shorter ones.
     "maxTerms": 5,
-    "maxTermLen": 200,
-    // Inline `[相关: A, B, C]` hint per term — projected from VKB's relation
-    // graph (relation_type dropped, only the related concept names kept).
-    // Set 0 to suppress.
-    "maxRelatedPerTerm": 3,
-    // Style-fewshot examples (extracted from VKB's cross-video evidence —
-    // all video metadata stripped, only the natural-language context text
-    // kept). The base.system prompt frames these as register/voice anchors
-    // for the LLM to imitate. Higher than the term/relation caps because
-    // style-fewshot benefits from diversity. Set 0 to suppress.
-    "maxUsageExamples": 5,
-    "maxExampleLen": 80
+    // Real examples per meaning (VKB's max_examples, server cap 10).
+    "maxExamples": 2,
+    // Extra examples per meaning that lookup_meme fetches from /examples.
+    "lookupMoreExamples": 5,
+    // Per-example (and per-reply) character cap.
+    "maxExampleLen": 100,
+    // "可接的梗" entries rendered (VKB returns 0–2). Set 0 to drop them.
+    "maxRiffs": 2
   },
   // Project registry — allowed project directories and pre-registered projects
   // for the coding agent service and the cluster daemon (it reads this same tree).

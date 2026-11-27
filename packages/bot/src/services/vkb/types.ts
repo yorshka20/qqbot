@@ -1,73 +1,93 @@
-// TS mirrors of the JSON shapes returned by VKB's
-// POST /api/v1/chat/evidence-preview endpoint.
-// Upstream Go source: internal/memory/types/types.go (EvidencePack family)
-// and internal/server/evidence_qa_handlers.go (response wrapper).
+// TS mirrors of the JSON shapes of VKB's chat endpoints:
+//   POST /api/v1/chat/context              (api-reference §18)
+//   GET  /api/v1/chat/entities/{key}/examples (api-reference §19)
+// Authoritative field definitions live in the video-knowledge-backend repo,
+// docs/api-reference.md.
 
-export interface VKBEntityEvidence {
-  entity_key: string;
+export type VKBSourceType = 'danmaku' | 'comment' | 'subtitle' | 'title' | 'description';
+
+export type VKBSenseKind = 'meme' | 'concept' | 'person' | 'term' | 'event';
+
+/** How a term was found: a name/alias of an entity, a name only sayings mention, or the vector fallback. */
+export type VKBTermMatch = 'alias' | 'statement_name' | 'semantic';
+
+export interface VKBExample {
+  /** occurrence id; doubles as the `/examples` paging cursor. */
+  id: number;
+  text: string;
+  source_type: VKBSourceType;
+  reply?: string;
+  pub_date: string;
+}
+
+export interface VKBSense {
+  key: string;
   name: string;
-  type: string;
-  summary: string;
+  kind: VKBSenseKind;
+  variants?: string[];
   definition?: string;
-  definition_source?: string;
-  definition_score?: number;
-  heat_level: number;
-  relevance: number;
+  definition_checked: boolean;
+  /** `YYYY-MM` of the earliest video with a use. */
+  first_seen: string;
+  cases: number;
+  recent_cases_30d: number;
+  examples: VKBExample[];
+  more_examples?: boolean;
 }
 
-export interface VKBRelationEvidence {
-  source_name: string;
-  target_name: string;
-  relation_type: string;
-  description?: string;
-  contributing_sources?: string[];
+export interface VKBSaying {
+  claim: string;
+  videos: number;
 }
 
-export interface VKBCrossVideoEvidence {
-  video_bvid: string;
-  video_title: string;
-  timestamp_start: number;
-  timestamp_end: number;
-  context: string;
+export interface VKBTerm {
+  surface: string;
+  /** Rune offset in the query; -1 for `semantic`. */
+  start: number;
+  match: VKBTermMatch;
+  /** Vector similarity, present only for `semantic`. */
+  score?: number;
+  senses: VKBSense[];
+  sayings?: VKBSaying[];
 }
 
-export interface VKBInterestTag {
-  tag: string;
-  weight: number;
+export interface VKBRiff {
+  key: string;
+  name: string;
+  definition?: string;
+  definition_checked: boolean;
+  /** The term's surface this riff pairs with. */
+  for: string;
+  via: 'often_paired' | 'same_videos';
+  recent_cases_30d: number;
+  example: VKBExample;
 }
 
-export interface VKBUserProfileEvidence {
-  interest_tags?: VKBInterestTag[];
-  recent_topics?: string[];
-}
-
-export interface VKBEvidencePack {
-  entities?: VKBEntityEvidence[];
-  relations?: VKBRelationEvidence[];
-  cross_video_context?: VKBCrossVideoEvidence[];
-  user_profile?: VKBUserProfileEvidence;
-  total_tokens: number;
-  token_budget: number;
-  provenance?: number[];
-}
-
-export interface VKBEvidencePreviewRequest {
+export interface VKBChatContextRequest {
   query: string;
-  scope?: 'chat_qa' | 'pipeline_enrichment' | 'knowledge_extraction';
+  max_terms?: number;
+  max_examples?: number;
   video_bvid?: string;
-  detail_level?: string;
-  token_budget?: number;
 }
 
-export interface VKBEvidencePreviewResponse {
-  pack: VKBEvidencePack;
-  prompt: {
-    system: string;
-    user: string;
-  };
-  took_ms: {
-    build_pack: number;
-  };
+export interface VKBChatContextResponse {
+  terms: VKBTerm[];
+  riffs: VKBRiff[];
+  took_ms: Record<string, number>;
+}
+
+export interface VKBEntityExamplesQuery {
+  limit?: number;
+  cursor?: number;
+  source?: VKBSourceType;
+  exclude_bvid?: string;
+}
+
+export interface VKBEntityExamplesResponse {
+  key: string;
+  name: string;
+  examples: VKBExample[];
+  next_cursor?: number;
 }
 
 /** Response of POST /api/v1/auth/verify. `token` present iff `success`. */

@@ -93,7 +93,7 @@ export interface FinalUserBlocks {
   ragContext?: string;
   /**
    * Inline glossary for memes / slang / time-sensitive jargon that may
-   * appear in the user's current message. Flat `- term: definition` list.
+   * appear in the user's current message, one entry per term.
    * Source is implementation-detail (currently VKB Context Engine); the
    * block name stays vendor-neutral so the LLM treats it as ordinary
    * reference annotation, not a foreign data source.

@@ -1,10 +1,12 @@
 export type {
-  VKBCrossVideoEvidence,
-  VKBEntityEvidence,
-  VKBEvidencePack,
-  VKBEvidencePreviewRequest,
-  VKBEvidencePreviewResponse,
-  VKBRelationEvidence,
-  VKBUserProfileEvidence,
+  VKBChatContextRequest,
+  VKBChatContextResponse,
+  VKBEntityExamplesQuery,
+  VKBEntityExamplesResponse,
+  VKBExample,
+  VKBRiff,
+  VKBSaying,
+  VKBSense,
+  VKBTerm,
 } from './types';
 export { VKBContextEngine } from './VKBContextEngine';
