@@ -3,7 +3,7 @@ import type { AgentExecutorConfig } from '../../config';
 import type { AgentExecutor, AgentInvocation, AgentInvocationInput, ExecutorModel } from './AgentExecutor';
 
 /** Pinned for the same reason as the claude model: the CLI default follows the operator's interactive setting. */
-const DEFAULT_CODEX_MODEL = 'gpt-6-sol';
+const DEFAULT_CODEX_MODEL = 'gpt-6.2-sol';
 
 /**
  * `codex exec` prints only the final agent message to stdout; the whole

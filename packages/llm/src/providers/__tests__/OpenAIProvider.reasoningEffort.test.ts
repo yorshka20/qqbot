@@ -12,6 +12,7 @@ describe('mapReasoningEffortToOpenAI', () => {
 
   it('rounds none up to low on a model that dropped none', () => {
     expect(mapReasoningEffortToOpenAI('none', 'gpt-6.1-sol')).toEqual({ effort: 'low', summary: 'auto' });
+    expect(mapReasoningEffortToOpenAI('none', 'gpt-6.2-sol')).toEqual({ effort: 'low', summary: 'auto' });
     expect(mapReasoningEffortToOpenAI('none', 'gpt-6-astra')).toEqual({ effort: 'low', summary: 'auto' });
   });
 

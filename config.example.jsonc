@@ -1173,9 +1173,9 @@
         // CLI path (default: 'codex'). Authenticates with the ChatGPT login
         // from `codex login` only — API-key env vars are stripped at spawn.
         "cliPath": "codex",
-        // Passed to --model (default: 'gpt-6-sol'). `/codex --model` may pick
+        // Passed to --model (default: 'gpt-6.2-sol'). `/codex --model` may pick
         // any model in `codex debug models`; `/codex models` lists them.
-        "model": "gpt-6-sol"
+        "model": "gpt-6.2-sol"
         // Default reasoning effort (default: model_reasoning_effort in ~/.codex/config.toml)
         // "effort": "high"
       },

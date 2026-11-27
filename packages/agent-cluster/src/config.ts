@@ -28,7 +28,7 @@ export interface ProjectRegistryConfig {
 export interface AgentExecutorConfig {
   // CLI binary (default: the executor name, 'claude' / 'codex' / 'dsh')
   cliPath?: string;
-  // Model passed to the CLI (default: 'claude-opus-5' for claude, 'gpt-6-sol' for codex,
+  // Model passed to the CLI (default: 'claude-opus-5' for claude, 'gpt-6.2-sol' for codex,
   // 'deepseek-flash' for dsh)
   model?: string;
   // Reasoning effort when a task does not set one (default: the CLI's own default)

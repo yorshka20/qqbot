@@ -43,7 +43,7 @@ export const OPENAI_REASONING_EFFORTS_ASCENDING: readonly OpenAIReasoningEffort[
 
 /**
  * `reasoning.effort` values each model accepts, ascending. The set changes between model
- * generations (GPT-6.1 Sol and GPT-6 Astra dropped `none`; no current model takes
+ * generations (GPT-6.1 Sol, GPT-6.2 Sol and GPT-6 Astra dropped `none`; no current model takes
  * `minimal`), the API does not report it, and a value outside it is a 400. Rows were
  * checked against the API by OpenAIProvider.reasoningEffort.network.test.ts; levels the
  * pipeline never requests above `high` (e.g. `max`) are left out.
@@ -57,6 +57,7 @@ export const OPENAI_MODEL_REASONING_EFFORTS: Record<string, readonly OpenAIReaso
   'gpt-6-sol': ['none', 'low', 'medium', 'high', 'xhigh'],
   'gpt-6.1-sol': ['low', 'medium', 'high', 'xhigh'],
   'gpt-6.1-terra': ['none', 'low', 'medium', 'high', 'xhigh'],
+  'gpt-6.2-sol': ['low', 'medium', 'high', 'xhigh'],
 };
 
 /**
