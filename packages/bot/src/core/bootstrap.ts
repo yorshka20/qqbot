@@ -50,6 +50,7 @@ import { DanmakuStore } from '@/services/bilibili/live/DanmakuStore';
 import { initStaticServer } from '@/services/staticServer';
 import type { TTSManager } from '@/services/tts/TTSManager';
 import { VoiceReplyChannel } from '@/services/tts/VoiceReplyChannel';
+import { VKBContextEngine } from '@/services/vkb/VKBContextEngine';
 import { registerConnectionClass } from './connection/ConnectionManager';
 import { registerProviders } from './wiring';
 
@@ -150,6 +151,16 @@ export async function bootstrapApp(configPath?: string): Promise<BootstrapResult
 
   // ── Conversation system (tools, hooks, commands, AI, DB, context, agenda) ──
   const conversationComponents = await ConversationInitializer.initialize(config);
+
+  // ── VKB glossary probe (fire-and-forget; a failure only warns) ──
+  const vkbContextEngine = container.resolve(VKBContextEngine);
+  if (vkbContextEngine.isEnabled()) {
+    void vkbContextEngine.healthCheck().then((ok) => {
+      if (ok) {
+        logger.info('[Bootstrap] VKB glossary endpoint reachable');
+      }
+    });
+  }
 
   // ── Register core prompt producers (after PromptManager and PromptInjectionRegistry are ready) ──
   // PromptManager is registered by PromptInitializer above; PromptInjectionRegistry is registered

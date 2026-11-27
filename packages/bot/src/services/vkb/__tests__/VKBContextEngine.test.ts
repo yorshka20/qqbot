@@ -134,6 +134,15 @@ describe('VKBContextEngine', () => {
     expect(seen.map((s) => s.auth)).toEqual([`Bearer ${firstToken}`, expect.not.stringContaining(firstToken)]);
   });
 
+  it('healthCheck probes /chat/context and reports a 503 as unhealthy', async () => {
+    const engine = makeEngine();
+    expect(await engine.healthCheck()).toBe(true);
+    expect(seen[0].body).toMatchObject({ max_terms: 1 });
+    contextStatus = 503;
+    expect(await engine.healthCheck()).toBe(false);
+    expect(await makeEngine({ enabled: false }).healthCheck()).toBe(false);
+  });
+
   it('returns empty on a 503 instead of throwing', async () => {
     contextStatus = 503;
     expect(await makeEngine().fetchGlossary('甲梗')).toBe('');

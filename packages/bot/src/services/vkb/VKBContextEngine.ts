@@ -31,6 +31,7 @@ const DEFAULT_MAX_EXAMPLES = 2;
 const DEFAULT_LOOKUP_MORE_EXAMPLES = 5;
 const DEFAULT_MAX_EXAMPLE_LEN = 100;
 const DEFAULT_MAX_RIFFS = 2;
+const HEALTH_PROBE_QUERY = '测试';
 
 @singleton()
 export class VKBContextEngine {
@@ -77,16 +78,27 @@ export class VKBContextEngine {
   }
 
   /**
-   * GET /api/v1/health — used at bootstrap to surface mis-config early.
-   * Returns false on any failure; never throws.
+   * One real /chat/context call, so a wrong URL, a rejected password, a
+   * removed endpoint or a name index that is not built yet shows up at startup
+   * rather than as an empty glossary on the first message. The probe query is
+   * shorter than VKB's vector-fallback minimum, so it costs no embedding call.
+   * Never throws.
    */
   async healthCheck(): Promise<boolean> {
-    if (!this.enabled) return false;
+    if (!this.enabled) {
+      return false;
+    }
     try {
-      const res = await this.httpClient.get<{ status: string }>('/api/v1/health');
-      return res.status === 'ok';
+      await this.withAuthRetry((headers) =>
+        this.httpClient.post<VKBChatContextResponse>(
+          '/api/v1/chat/context',
+          { query: HEALTH_PROBE_QUERY, max_terms: 1, max_examples: 1 },
+          { headers },
+        ),
+      );
+      return true;
     } catch (err) {
-      logger.warn(`${LOG_TAG} Health check failed:`, err);
+      logger.warn(`${LOG_TAG} Health check failed — glossary will stay empty until VKB answers:`, err);
       return false;
     }
   }
