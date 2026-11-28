@@ -257,6 +257,15 @@ export class Lifecycle {
    * Prefers segments if available to properly handle reply messages
    */
   private routeCommand(context: HookContext): void {
+    // The protocol echoes every message the bot sends back as an inbound event. Parsing those
+    // as commands closes a loop where reply text becomes input: one reply that lists commands
+    // fans out into executions whose replies echo back in turn. A command the bot itself should
+    // run goes through execute_command, which never depends on the echo.
+    const botSelfId = context.metadata.get('botSelfId');
+    if (botSelfId && String(context.message.userId) === String(botSelfId)) {
+      return;
+    }
+
     let command: ParsedCommand | null = null;
 
     // If segments are available, use them to extract text (skipping reply/at segments)

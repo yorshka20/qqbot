@@ -3,7 +3,6 @@
 
 import { extractTextFromSegments } from '@/ai/utils/imageUtils';
 import type { HookContext, ReplyContent, ReplyMetadata } from '@/hooks/types';
-import { MessageUtils } from '@/message/MessageUtils';
 import type { MessageSegment } from '@/message/types';
 
 /**
@@ -135,34 +134,6 @@ export function replaceReplyWithSegments(
     segments,
     ...(metadata && { metadata }),
   };
-}
-
-/**
- * Resolve whether this reply should be sent as forward (Milky). Call this when setting reply upstream.
- * Image/record segments cannot be forwarded reliably (e.g. Milky/LLOneBot); when present we always send directly.
- * Otherwise when explicitValue is set (e.g. from command result) it wins; else group config + segment types decide.
- */
-export function computeSendAsForward(
-  context: HookContext,
-  segments: MessageSegment[],
-  explicitValue?: boolean,
-): boolean {
-  const hasImage = segments.some((s) => s.type === 'image');
-  const hasRecord = segments.some((s) => s.type === 'record');
-  if (hasImage || hasRecord) {
-    return false; // Always send directly; images/record in forward are unreliable
-  }
-  // Commands in forward/card messages cannot be parsed when echoed back (forward segments
-  // are not text segments). Force direct send so the bot's own command echoes are processable.
-  const textContent = extractTextFromSegments(segments);
-  if (textContent && MessageUtils.isCommand(textContent.trim())) {
-    return false;
-  }
-  if (explicitValue !== undefined) {
-    return explicitValue;
-  }
-  const groupUseForward = context.metadata.get('groupUseForwardMsg') === true;
-  return groupUseForward;
 }
 
 /**

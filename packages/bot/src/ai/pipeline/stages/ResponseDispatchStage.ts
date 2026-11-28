@@ -5,7 +5,6 @@ import { inject, singleton } from 'tsyringe';
 import { CardRenderingHelper } from '@/ai/pipeline/helpers/CardRenderingHelper';
 import { replaceReply, setReplyWithSegments } from '@/context/HookContextHelpers';
 import { HookManager } from '@/hooks/HookManager';
-import { MessageUtils } from '@/message/MessageUtils';
 import { parseDeliveryMarkers } from '@/utils/contentMarkers';
 import { extractExpectedJsonFromLlmText } from '../../utils/llmJsonExtract';
 import { containsTextToolCalls, stripTextToolCalls } from '../../utils/textToolCalls';
@@ -85,14 +84,11 @@ export class ResponseDispatchStage implements ReplyStage {
       // Do not return — fall through to Path 2
     }
 
-    // Skip card rendering when the response contains a command (e.g. /nai-plus ...)
-    const containsCommand = MessageUtils.isCommand(text);
-
     // Path 2: Long text. Only markdown-formatted content gets card-rendered;
     // plain prose is forwarded instead so we don't stuff every long reply into
     // a card image. The send_card tool is the model's lever for "I want a
     // structured card"; not using it means "ship as prose".
-    if (!containsCommand && this.cardHelper.shouldUseCardReply(text)) {
+    if (this.cardHelper.shouldUseCardReply(text)) {
       if (!skipCard && ctx.actualTarget && this.cardHelper.looksLikeMarkdown(text)) {
         // Path 2a: markdown → card
         const mdResult = await this.cardHelper.renderMarkdownDirect(text, ctx.actualTarget).catch(() => null);

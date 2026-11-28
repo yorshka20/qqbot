@@ -164,8 +164,8 @@ export class WhitelistPlugin extends PluginBase {
     const userId = message.userId?.toString();
     const groupId = message.groupId?.toString();
 
-    // Bot's own messages: do not set postProcessOnly here so PREPROCESS runs and routeCommand can run.
-    // MessageTriggerPlugin will set postProcessOnly for bot messages that are not commands (skip reply pipeline only).
+    // Bot's own messages (protocol echoes) are not filtered here: PREPROCESS still runs for them,
+    // Lifecycle never routes them as commands, and MessageTriggerPlugin sets postProcessOnly.
 
     if (messageType === 'private') {
       if (this.hasUserWhitelist && !this.userWhitelist.has(userId)) {

@@ -2,14 +2,12 @@
 // Handles text cleanup and sendAsForward computation for ALL reply sources.
 
 import { logger } from '@qqbot/shared';
-import { extractTextFromSegments } from '@/ai/utils/imageUtils';
 import { stripLeakedToolCalls } from '@/ai/utils/textToolCalls';
 import { hasReply } from '@/context/HookContextHelpers';
 import type { System } from '@/core/system';
 import { SystemPriority, SystemStage } from '@/core/system';
 import type { HookContext } from '@/hooks/types';
 import { expandInlineMarkers } from '@/message/inlineMarkers';
-import { MessageUtils } from '@/message/MessageUtils';
 import type { MessageSegment } from '@/message/types';
 import { getProtocolAdapter, isProtocolRegistered } from '@/protocol/ProtocolRegistry';
 
@@ -117,13 +115,6 @@ export class ReplyPrepareSystem implements System {
     // Image/record segments can't be forwarded reliably — always send directly
     const hasMedia = segments.some((s) => s.type === 'image' || s.type === 'record');
     if (hasMedia) {
-      reply.metadata = { ...reply.metadata, sendAsForward: false };
-      return;
-    }
-
-    // Commands in forward messages can't be parsed when echoed back — force direct
-    const textContent = extractTextFromSegments(segments);
-    if (textContent && MessageUtils.isCommand(textContent.trim())) {
       reply.metadata = { ...reply.metadata, sendAsForward: false };
       return;
     }

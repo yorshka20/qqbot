@@ -101,3 +101,20 @@ describe('ReplyPrepareSystem face markers', () => {
     ]);
   });
 });
+
+describe('ReplyPrepareSystem forward resolution', () => {
+  beforeEach(() => {
+    registerProtocol(TEST_PROTOCOL, { adapter: { supportsForwardMessage: () => true } as never });
+  });
+
+  afterEach(() => {
+    unregisterProtocol(TEST_PROTOCOL);
+  });
+
+  it('keeps the group forward setting for a reply that lists command lines', async () => {
+    const ctx = makeContext([{ type: 'text', data: { text: '可用命令：\n/nai <prompt>\n/help' } }]);
+    ctx.metadata.set('groupUseForwardMsg', true);
+    await new ReplyPrepareSystem().execute(ctx);
+    expect(ctx.reply?.metadata?.sendAsForward).toBe(true);
+  });
+});
