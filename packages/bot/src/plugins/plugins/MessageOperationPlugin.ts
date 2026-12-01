@@ -10,6 +10,7 @@ import { DatabaseManager } from '@/database/DatabaseManager';
 import type { NormalizedNoticeEvent } from '@/events/types';
 import type { HookContext } from '@/hooks/types';
 import { PluginManager } from '@/plugins/PluginManager';
+import type { BlacklistPlugin } from '@/plugins/plugins/BlacklistPlugin';
 import type { ProactiveConversationPlugin } from '@/plugins/plugins/ProactiveConversationPlugin';
 import type { WhitelistPlugin } from '@/plugins/plugins/WhitelistPlugin';
 import { Hook, RegisterPlugin } from '../decorators';
@@ -134,6 +135,14 @@ export class MessageOperationPlugin extends PluginBase {
       if (groupIds.length > 0 && !groupIds.includes(groupIdStr)) {
         return;
       }
+    }
+
+    const userIdStr = String(userId);
+    if (pluginManager.getPluginAs<BlacklistPlugin>('blacklist')?.isBlacklisted(userIdStr, groupIdStr)) {
+      logger.info(
+        `[MessageOperationPlugin] Ignored reaction ${reactionId} from blacklisted user | userId=${userIdStr} | groupId=${groupIdStr}`,
+      );
+      return;
     }
 
     logger.info(

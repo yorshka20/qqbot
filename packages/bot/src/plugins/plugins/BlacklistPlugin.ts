@@ -53,7 +53,14 @@ export class BlacklistPlugin extends PluginBase {
     }
   }
 
-  private isBlacklisted(userId: string, groupId?: string): boolean {
+  /**
+   * Paths that bypass the RECEIVE stage (notice-driven operations such as reaction
+   * replies) must ask this directly; the onMessageReceived hook never sees them.
+   */
+  isBlacklisted(userId: string, groupId?: string): boolean {
+    if (!this.enabled) {
+      return false;
+    }
     if (this.globalBlacklist.has(userId)) {
       return true;
     }
