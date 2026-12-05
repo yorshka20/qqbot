@@ -14,6 +14,7 @@ import {
   Brain,
   Database,
   FileText,
+  FolderOpen,
   GitBranch,
   Lightbulb,
   MessageSquare,
@@ -24,7 +25,7 @@ import {
   Sun,
   Ticket as TicketIcon,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { type ComponentType, useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   AgentsPage,
@@ -43,7 +44,27 @@ import {
   TicketsPage,
   ZhihuPage,
 } from './pages';
-import { isActivePage, parseHash, type Route, setHash } from './router';
+import { isActivePage, type PageName, parseHash, type Route, setHash } from './router';
+
+type TabPage = Exclude<PageName, 'report'>;
+
+const NAV_TABS: { page: TabPage; label: string; icon: ComponentType<{ className?: string }> }[] = [
+  { page: 'files', label: 'Output 资源', icon: FolderOpen },
+  { page: 'docs', label: '文档', icon: BookMarked },
+  { page: 'reports', label: '微信报告', icon: FileText },
+  { page: 'insights', label: '文章洞察', icon: Lightbulb },
+  { page: 'moments', label: '朋友圈', icon: MessageSquare },
+  { page: 'zhihu', label: '知乎内容', icon: BookOpen },
+  { page: 'qdrant', label: 'Qdrant', icon: Database },
+  { page: 'stats', label: '每日统计', icon: BarChart3 },
+  { page: 'memory', label: '记忆', icon: Brain },
+  { page: 'persona', label: 'Persona', icon: Sparkles },
+  { page: 'agents', label: 'Agents', icon: Bot },
+  { page: 'cluster', label: 'Cluster', icon: GitBranch },
+  { page: 'tickets', label: 'Tickets', icon: TicketIcon },
+  { page: 'lan', label: 'LAN', icon: Network },
+  { page: 'logs', label: 'Logs', icon: ScrollText },
+];
 
 export default function App() {
   const [route, setRoute] = useState<Route>(parseHash);
@@ -67,197 +88,38 @@ export default function App() {
     localStorage.setItem('darkMode', String(darkMode));
   }, [darkMode]);
 
+  const activeTabRef = useRef<HTMLButtonElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-run when the active tab changes so it scrolls into view in the narrow nav
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [route.page]);
+
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">
-      {/* Header */}
+    <div className="h-dvh overflow-hidden flex flex-col bg-zinc-100 dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">
       <header className="shrink-0 border-b border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800">
-        <div className="px-4 py-3 flex items-center gap-4 flex-wrap">
-          {/* Navigation tabs */}
-          <nav className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'files' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                isActivePage(route, 'files')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              Output 资源
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'docs' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'docs')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <BookMarked className="w-4 h-4" />
-              文档
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'reports' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'reports')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <FileText className="w-4 h-4" />
-              微信报告
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'insights' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'insights')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <Lightbulb className="w-4 h-4" />
-              文章洞察
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'moments' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'moments')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <MessageSquare className="w-4 h-4" />
-              朋友圈
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'zhihu' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'zhihu')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <BookOpen className="w-4 h-4" />
-              知乎内容
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'qdrant' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'qdrant')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <Database className="w-4 h-4" />
-              Qdrant
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'stats' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'stats')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" />
-              每日统计
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'memory' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'memory')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <Brain className="w-4 h-4" />
-              记忆
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'persona' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'persona')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-              Persona
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'agents' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'agents')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <Bot className="w-4 h-4" />
-              Agents
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'cluster' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'cluster')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <GitBranch className="w-4 h-4" />
-              Cluster
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'tickets' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'tickets')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <TicketIcon className="w-4 h-4" />
-              Tickets
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'lan' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'lan')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <Network className="w-4 h-4" />
-              LAN
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'logs' })}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
-                isActivePage(route, 'logs')
-                  ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
-              }`}
-            >
-              <ScrollText className="w-4 h-4" />
-              Logs
-            </button>
+        <div className="px-2 sm:px-4 py-2 sm:py-3 flex items-center gap-2 sm:gap-4">
+          <nav className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {NAV_TABS.map(({ page, label, icon: Icon }) => {
+              const active = isActivePage(route, page);
+              return (
+                <button
+                  key={page}
+                  ref={active ? activeTabRef : undefined}
+                  type="button"
+                  onClick={() => navigate({ page })}
+                  className={`shrink-0 whitespace-nowrap px-3 py-1.5 text-sm font-medium rounded-lg transition-colors flex items-center gap-1.5 ${
+                    active
+                      ? 'bg-zinc-100 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
+                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {label}
+                </button>
+              );
+            })}
           </nav>
 
-          <div className="flex-1" />
-
-          {/* Dark mode toggle */}
           <button
             type="button"
             onClick={() => setDarkMode((d) => !d)}

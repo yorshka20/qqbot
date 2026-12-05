@@ -1,4 +1,4 @@
-import { Loader2 } from 'lucide-react';
+import { Loader2, PanelLeftOpen } from 'lucide-react';
 
 import { docsRawUrl } from '../../../api';
 import { DumpView } from '../dump/DumpView';
@@ -10,19 +10,33 @@ export function DocPreview({
   rootId,
   selected,
   preview,
+  sidebarOpen,
+  onOpenSidebar,
 }: {
   rootId: string;
   selected: SelectedDoc | null;
   preview: DocPreviewState;
+  sidebarOpen: boolean;
+  onOpenSidebar: () => void;
 }) {
   const { loading, error, html, text, dump, log, blobUrl, blobKind } = preview;
 
   return (
     <div className="flex-1 min-w-0 flex flex-col bg-zinc-50 dark:bg-zinc-900">
-      <div className="shrink-0 px-4 py-2 border-b border-zinc-200 dark:border-zinc-700 text-sm text-zinc-600 dark:text-zinc-400">
-        {selected ? selected.name : '选择左侧文件以预览'}
+      <div className="shrink-0 px-3 sm:px-4 py-2 border-b border-zinc-200 dark:border-zinc-700 text-sm text-zinc-600 dark:text-zinc-400 flex items-center gap-2">
+        {!sidebarOpen && (
+          <button
+            type="button"
+            onClick={onOpenSidebar}
+            className="shrink-0 p-1 rounded-md text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700"
+            title="展开文件列表"
+          >
+            <PanelLeftOpen className="w-4 h-4" />
+          </button>
+        )}
+        <span className="min-w-0 truncate">{selected ? selected.name : '选择左侧文件以预览'}</span>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto p-4">
+      <div className="flex-1 min-h-0 overflow-auto p-3 sm:p-4">
         {!selected && <p className="text-sm text-zinc-500">只读预览；支持 Markdown、日志、文本、图片与 PDF。</p>}
         {selected && loading && (
           <div className="flex justify-center py-16 text-zinc-500">
@@ -48,14 +62,14 @@ export function DocPreview({
           <img
             src={blobUrl}
             alt={selected.name}
-            className="max-w-full max-h-[calc(100vh-8rem)] object-contain mx-auto"
+            className="max-w-full max-h-[calc(100dvh-8rem)] object-contain mx-auto"
           />
         )}
         {selected && !loading && !error && blobUrl && blobKind === 'pdf' && (
           <iframe
             title={selected.name}
             src={blobUrl}
-            className="w-full min-h-[calc(100vh-10rem)] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white"
+            className="w-full min-h-[calc(100dvh-10rem)] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white"
           />
         )}
         {selected && !loading && !error && blobUrl && blobKind === 'binary' && (

@@ -4,6 +4,7 @@
  */
 
 import type { DocsRootInfo } from '@qqbot/api-types';
+import { PanelLeftClose } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { listDocsRoots } from '../../api';
 import { DocPreview } from './components/DocPreview';
@@ -13,12 +14,15 @@ import { useDirListing } from './hooks/useDirListing';
 import { useDocPreview } from './hooks/useDocPreview';
 import type { SelectedDoc } from './utils';
 
+const NARROW_SCREEN_QUERY = '(max-width: 767px)';
+
 export function DocsPage() {
   const [roots, setRoots] = useState<DocsRootInfo[] | null>(null);
   const [rootsError, setRootsError] = useState<string | null>(null);
   const [rootId, setRootId] = useState<string>('docs');
   const [dirPath, setDirPath] = useState('');
   const [selected, setSelected] = useState<SelectedDoc | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,11 +62,39 @@ export function DocsPage() {
     setSelected(null);
   };
 
+  // On a narrow screen the sidebar is a drawer over the preview, so picking a file must reveal the preview.
+  const selectFile = (doc: SelectedDoc) => {
+    setSelected(doc);
+    if (window.matchMedia(NARROW_SCREEN_QUERY).matches) {
+      setSidebarOpen(false);
+    }
+  };
+
   return (
-    <div className="flex flex-1 min-h-0">
-      <div className="w-[min(100%,380px)] shrink-0 border-r border-zinc-200 dark:border-zinc-700 flex flex-col bg-white dark:bg-zinc-800">
+    <div className="relative flex flex-1 min-h-0">
+      {sidebarOpen && (
+        <button
+          type="button"
+          aria-label="关闭文件列表"
+          onClick={() => setSidebarOpen(false)}
+          className="md:hidden absolute inset-0 z-10 bg-black/30"
+        />
+      )}
+      <div
+        className={`${sidebarOpen ? 'flex' : 'hidden'} absolute inset-y-0 left-0 z-20 w-[min(85vw,380px)] shadow-xl md:static md:z-auto md:w-[380px] md:shadow-none shrink-0 border-r border-zinc-200 dark:border-zinc-700 flex-col bg-white dark:bg-zinc-800`}
+      >
         <div className="p-3 border-b border-zinc-200 dark:border-zinc-700 space-y-2">
-          <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">文档根目录</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-100">文档根目录</h2>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              className="p-1 rounded-md text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700"
+              title="收起文件列表"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          </div>
           <select
             value={rootId}
             onChange={(e) => openRoot(e.target.value)}
@@ -95,12 +127,18 @@ export function DocsPage() {
             items={listing.items}
             selectedPath={selected?.path ?? null}
             onOpenDir={openDir}
-            onSelectFile={setSelected}
+            onSelectFile={selectFile}
           />
         </div>
       </div>
 
-      <DocPreview rootId={rootId} selected={selected} preview={preview} />
+      <DocPreview
+        rootId={rootId}
+        selected={selected}
+        preview={preview}
+        sidebarOpen={sidebarOpen}
+        onOpenSidebar={() => setSidebarOpen(true)}
+      />
     </div>
   );
 }
