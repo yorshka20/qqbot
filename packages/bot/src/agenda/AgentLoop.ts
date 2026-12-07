@@ -3,7 +3,7 @@
 // Also supports direct subagent execution (actionType === 'subagent') which bypasses the LLM interpretation loop.
 
 import type { AIProvider, ChatMessage, ConcreteLLMTarget, ToolDefinition } from '@qqbot/llm';
-import { getCurrentDateTimeForPrompt, logger } from '@qqbot/shared';
+import { formatTimeOnly, getCurrentDateTimeForPrompt, logger } from '@qqbot/shared';
 import { inject, injectable } from 'tsyringe';
 import { SubAgentOrchestrator } from '@/agent/SubAgentOrchestrator';
 import { getRolePreset } from '@/agent/SubAgentRolePresets';
@@ -26,6 +26,8 @@ import type { ToolManager } from '@/tools/ToolManager';
 import { parseDeliveryMarkers } from '@/utils/contentMarkers';
 import type { ActionHandlerRegistry } from './ActionHandlerRegistry';
 import { buildAgendaHookContext } from './AgendaHookContext';
+import type { IntervalSlot } from './intervalSchedule';
+import { threadEntriesForSlot } from './intervalSchedule';
 import type { AgendaEventContext, AgendaItem } from './types';
 
 /**
@@ -52,6 +54,7 @@ interface GeneratedReply {
 @injectable()
 export class AgentLoop {
   private readonly preferredProtocol: ProtocolName;
+  private readonly botUserId: number;
 
   constructor(
     @inject(LLMService) private llmService: LLMService,
@@ -65,18 +68,20 @@ export class AgentLoop {
     @inject(DITokens.CONFIG) config: Config,
   ) {
     this.preferredProtocol = config.getAPIConfig().preferredProtocol;
+    this.botUserId = config.getBotUserId();
   }
 
   /**
    * Execute an agenda item via LLM loop (actionType === 'intent' or default).
    * @param item - The agenda item to run
    * @param eventContext - Optional event context (for onEvent items)
+   * @returns The delivered text, or null when nothing was sent
    */
-  async run(item: AgendaItem, eventContext: AgendaEventContext): Promise<void> {
+  async run(item: AgendaItem, eventContext: AgendaEventContext): Promise<string | null> {
     const { groupId, userId, isPrivate, target, contextId } = this.resolveTarget(item, eventContext);
     if (!groupId && !userId) {
       logger.warn(`[AgentLoop] Item "${item.name}" has no groupId or userId; skipping`);
-      return;
+      return null;
     }
 
     logger.info(`[AgentLoop] Running item "${item.name}" → ${target}`);
@@ -84,10 +89,10 @@ export class AgentLoop {
     const generated = await this.generateReply(item, contextId, eventContext);
     if (!generated) {
       logger.debug(`[AgentLoop] Item "${item.name}": no reply generated, skipping send`);
-      return;
+      return null;
     }
 
-    await this.deliverReply(generated, item.name, groupId, userId, isPrivate, contextId);
+    return this.deliverReply(generated, item.name, groupId, userId, isPrivate, contextId);
   }
 
   /**
@@ -95,18 +100,19 @@ export class AgentLoop {
    * Bypasses the LLM interpretation loop — the subagent preset determines execution.
    * @param item - The agenda item with actionType='subagent' and actionTarget set
    * @param eventContext - Optional event context (for onEvent items)
+   * @returns The delivered text, or null when nothing was sent
    */
-  async runSubAgent(item: AgendaItem, eventContext: AgendaEventContext): Promise<void> {
+  async runSubAgent(item: AgendaItem, eventContext: AgendaEventContext): Promise<string | null> {
     const presetKey = item.actionTarget;
     if (!presetKey) {
       logger.error(`[AgentLoop] Item "${item.name}" has actionType=subagent but no actionTarget`);
-      return;
+      return null;
     }
 
     const { groupId, userId, isPrivate, target, contextId } = this.resolveTarget(item, eventContext);
     if (!groupId && !userId) {
       logger.warn(`[AgentLoop] Item "${item.name}" has no groupId or userId; skipping`);
-      return;
+      return null;
     }
 
     logger.info(`[AgentLoop] Running subagent "${presetKey}" for item "${item.name}" → ${target}`);
@@ -141,10 +147,10 @@ export class AgentLoop {
 
       if (!resultText.trim()) {
         logger.warn(`[AgentLoop] Item "${item.name}": subagent returned empty result`);
-        return;
+        return null;
       }
 
-      await this.deliverReply({ text: resultText, servedBy }, item.name, groupId, userId, isPrivate, contextId);
+      return await this.deliverReply({ text: resultText, servedBy }, item.name, groupId, userId, isPrivate, contextId);
     } catch (err) {
       logger.error(`[AgentLoop] Subagent execution failed for item "${item.name}":`, err);
       throw err;
@@ -157,18 +163,23 @@ export class AgentLoop {
    * @param item - The agenda item with actionType='action' and actionTarget set
    * @param eventContext - Optional event context
    * @param registry - Action handler registry
+   * @returns The delivered text, or null when nothing was sent
    */
-  async runAction(item: AgendaItem, eventContext: AgendaEventContext, registry: ActionHandlerRegistry): Promise<void> {
+  async runAction(
+    item: AgendaItem,
+    eventContext: AgendaEventContext,
+    registry: ActionHandlerRegistry,
+  ): Promise<string | null> {
     const handlerName = item.actionTarget;
     if (!handlerName) {
       logger.error(`[AgentLoop] Item "${item.name}" has actionType=action but no actionTarget`);
-      return;
+      return null;
     }
 
     const handler = registry.get(handlerName);
     if (!handler) {
       logger.error(`[AgentLoop] No action handler registered for "${handlerName}"`);
-      return;
+      return null;
     }
 
     const { groupId, userId, isPrivate, target, contextId } = this.resolveTarget(item, eventContext);
@@ -190,7 +201,7 @@ export class AgentLoop {
       });
 
       if (result && hasChatTarget) {
-        await this.deliverReply(
+        return await this.deliverReply(
           { text: result, servedBy: this.aiService.defaultCardAttribution() },
           item.name,
           groupId,
@@ -198,9 +209,11 @@ export class AgentLoop {
           isPrivate,
           contextId,
         );
-      } else if (result && !hasChatTarget) {
+      }
+      if (result) {
         logger.info(`[AgentLoop] Action "${handlerName}" (${item.name}): ${result}`);
       }
+      return null;
     } catch (err) {
       logger.error(`[AgentLoop] Action handler "${handlerName}" failed for item "${item.name}":`, err);
       throw err;
@@ -231,7 +244,9 @@ export class AgentLoop {
 
   /**
    * Deliver a generated reply: resolve what to send (queued card / rendered card /
-   * plain text), then send via messageAPI.
+   * plain text), send via messageAPI, and write it to the session history — a send outside
+   * the reply pipeline never reaches `onMessageSent`, and without the write the chat's next
+   * turn would not know the bot said it. Returns the delivered text (card text for a card).
    */
   private async deliverReply(
     reply: GeneratedReply,
@@ -240,19 +255,18 @@ export class AgentLoop {
     userId: string | undefined,
     isPrivate: boolean,
     contextId: string,
-  ): Promise<void> {
+  ): Promise<string | null> {
     const outgoing = await this.resolveOutgoing(reply, contextId);
     if (!outgoing) {
       logger.debug(`[AgentLoop] Item "${itemName}": empty reply, nothing to send`);
-      return;
+      return null;
     }
 
+    let messageSeq: number;
     try {
-      if (isPrivate) {
-        await this.messageAPI.sendPrivateMessage(Number(userId), outgoing.message, this.preferredProtocol);
-      } else {
-        await this.messageAPI.sendGroupMessage(Number(groupId), outgoing.message, this.preferredProtocol);
-      }
+      messageSeq = isPrivate
+        ? await this.messageAPI.sendPrivateMessage(Number(userId), outgoing.message, this.preferredProtocol)
+        : await this.messageAPI.sendGroupMessage(Number(groupId), outgoing.message, this.preferredProtocol);
       logger.info(
         `[AgentLoop] Item "${itemName}": sent ${outgoing.isCard ? 'card image' : `${outgoing.length} chars`} → ${isPrivate ? `user ${userId}` : `group ${groupId}`}`,
       );
@@ -260,6 +274,14 @@ export class AgentLoop {
       logger.error(`[AgentLoop] Item "${itemName}": send failed`, err);
       throw err;
     }
+
+    await this.conversationHistoryService.appendBotMessageToSession(
+      { sessionType: isPrivate ? 'user' : 'group', targetId: (isPrivate ? userId : groupId) ?? '' },
+      outgoing.text,
+      this.preferredProtocol,
+      { botUserId: this.botUserId, messageSeq },
+    );
+    return outgoing.text;
   }
 
   /**
@@ -276,36 +298,36 @@ export class AgentLoop {
   private async resolveOutgoing(
     reply: GeneratedReply,
     contextId: string,
-  ): Promise<{ message: string | MessageSegment[]; isCard: boolean; length: number } | null> {
+  ): Promise<{ message: string | MessageSegment[]; text: string; isCard: boolean; length: number } | null> {
     const { hookContext } = reply;
     const { text: cleanReply, skipCard } = parseDeliveryMarkers(reply.text);
 
     const queuedCard = hookContext ? getQueuedCard(hookContext) : null;
     if (queuedCard) {
-      const { segments } = withTrailingText(queuedCard, cleanReply);
-      return { message: segments, isCard: true, length: segments.length };
+      const { segments, textForHistory } = withTrailingText(queuedCard, cleanReply);
+      return { message: segments, text: textForHistory, isCard: true, length: segments.length };
     }
 
-    const cardSegments = skipCard ? null : await this.tryRenderCard(cleanReply, reply.servedBy, contextId);
-    if (cardSegments) {
-      return { message: cardSegments, isCard: true, length: cardSegments.length };
+    const card = skipCard ? null : await this.tryRenderCard(cleanReply, reply.servedBy, contextId);
+    if (card) {
+      return { message: card.segments, text: card.textForHistory, isCard: true, length: card.segments.length };
     }
 
     if (!cleanReply) return null;
-    return { message: cleanReply, isCard: false, length: cleanReply.length };
+    return { message: cleanReply, text: cleanReply, isCard: false, length: cleanReply.length };
   }
 
   // ─── Card Rendering ────────────────────────────────────────────────────────
 
   /**
    * Try to render reply text as a card image.
-   * Returns segments on success, null on failure or if not suitable for card rendering.
+   * Returns the card on success, null on failure or if not suitable for card rendering.
    */
   private async tryRenderCard(
     reply: string,
     servedBy: ConcreteLLMTarget | null,
     sessionId: string,
-  ): Promise<MessageSegment[] | null> {
+  ): Promise<{ segments: MessageSegment[]; textForHistory: string } | null> {
     if (!servedBy) {
       return null;
     }
@@ -313,7 +335,7 @@ export class AgentLoop {
       const result = await this.aiService.processReplyMaybeCard(reply, sessionId, servedBy);
       if (result) {
         logger.info('[AgentLoop] Reply rendered as card image');
-        return result.segments;
+        return result;
       }
     } catch (err) {
       logger.warn('[AgentLoop] Card rendering failed, falling back to text:', err);
@@ -410,13 +432,15 @@ export class AgentLoop {
   }
 
   /**
-   * Fetch last 15 messages from the group for context injection.
+   * Fetch the last messages of the item's chat (group, or `private:<userId>`) for context injection.
    * Returns empty string on failure (graceful degradation).
    */
-  private async fetchRecentContext(groupId: string): Promise<string> {
+  private async fetchRecentContext(contextId: string): Promise<string> {
     try {
-      const { groupIdNum } = normalizeGroupId(groupId);
-      const entries = await this.conversationHistoryService.getRecentMessages(groupIdNum, 15);
+      const privateUserId = contextId.startsWith('private:') ? contextId.slice('private:'.length) : null;
+      const entries = privateUserId
+        ? await this.conversationHistoryService.getRecentMessagesForSession(`user:${privateUserId}`, 'user', 15)
+        : await this.conversationHistoryService.getRecentMessages(normalizeGroupId(contextId).groupIdNum, 15);
       if (!entries.length) return '';
 
       return entries
@@ -492,13 +516,37 @@ export class AgentLoop {
       }
     }
 
+    if (eventContext?.slot) {
+      lines.push('', ...this.formatIntervalRound(item, eventContext.slot));
+    }
+
     if (conversationContext) {
-      lines.push('', '近期群聊记录:', conversationContext);
+      lines.push('', '近期聊天记录:', conversationContext);
     }
 
     return [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: lines.join('\n') },
     ];
+  }
+
+  /** The interval item's place in its window and what its earlier runs of the window sent. */
+  private formatIntervalRound(item: AgendaItem, slot: IntervalSlot): string[] {
+    const clock = (d: Date | string) => formatTimeOnly(d).slice(0, 5);
+    const minutes = Math.round((item.intervalMs ?? 0) / 60_000);
+    const every = minutes % 60 === 0 ? `${minutes / 60} 小时` : `${minutes} 分钟`;
+    const lines = [
+      `本时段进度: 第 ${slot.index} 次，共 ${slot.total} 次（时段 ${clock(slot.windowStart)}–${clock(slot.windowEnd)}，每 ${every}一次）`,
+    ];
+    const previous = threadEntriesForSlot(item.runThread, slot);
+    if (previous.length === 0) {
+      lines.push('本时段此前的运行: 无（这是本时段第一次）');
+      return lines;
+    }
+    lines.push('本时段此前的运行:');
+    for (const entry of previous) {
+      lines.push(`- ${clock(entry.at)} 第 ${entry.round} 次: ${entry.text ?? '（未发送消息）'}`);
+    }
+    return lines;
   }
 }

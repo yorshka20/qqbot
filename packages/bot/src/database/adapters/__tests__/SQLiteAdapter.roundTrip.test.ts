@@ -11,6 +11,7 @@
  */
 
 import 'reflect-metadata';
+import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -83,6 +84,21 @@ describe('SQLiteModelAccessor — JSON fields', () => {
     const [found] = await items.find({ name: 'round-trip' });
 
     expect(found.metadata).toEqual((await items.findById(created.id))?.metadata);
+  });
+
+  it('returns the interval run thread as an object', async () => {
+    const items = adapter.getModel('agendaItems');
+    const runThread = {
+      windowStart: '2026-12-07T00:00:00.000Z',
+      entries: [{ at: '2026-12-07T00:00:00.000Z', round: 1, text: null }],
+    };
+    const created = await items.create(
+      newAgendaItem({ triggerType: 'interval', intervalMs: 3_600_000, activeHours: '09:00-23:00' }),
+    );
+
+    await items.update(created.id, { runThread });
+
+    expect((await items.findById(created.id))?.runThread).toEqual(runThread);
   });
 
   it('leaves an absent field absent rather than inventing an empty object', async () => {
@@ -206,5 +222,34 @@ describe('SQLiteModelAccessor — identity of other stored types', () => {
     const created = await items.create(newAgendaItem());
 
     expect(created.id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe('SQLiteAdapter — agenda_items triggerType CHECK migration', () => {
+  it('rebuilds a table whose CHECK predates the interval trigger, keeping its rows', async () => {
+    await adapter.disconnect();
+    const path = join(dir, 'legacy.db');
+    const legacy = new Database(path);
+    legacy.run(`CREATE TABLE agenda_items (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, groupId TEXT, userId TEXT,
+      triggerType TEXT NOT NULL CHECK(triggerType IN ('cron', 'once', 'onEvent', 'onMessage')),
+      cronExpr TEXT, triggerAt TEXT, eventType TEXT, eventFilter TEXT, intent TEXT NOT NULL,
+      cooldownMs INTEGER NOT NULL DEFAULT 60000, maxSteps INTEGER NOT NULL DEFAULT 3,
+      enabled INTEGER NOT NULL DEFAULT 1, lastRunAt TEXT, nextRunAt TEXT, metadata TEXT,
+      createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)`);
+    legacy.run(
+      `INSERT INTO agenda_items (id, name, userId, triggerType, cronExpr, intent, createdAt, updatedAt)
+       VALUES ('1', 'old', '1', 'cron', '0 0 * * *', 'keep me', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+    );
+    legacy.close();
+
+    adapter = new SQLiteAdapter(path);
+    await adapter.connect();
+    await adapter.migrate();
+    const items = adapter.getModel('agendaItems');
+
+    expect((await items.findById('1'))?.intent).toBe('keep me');
+    const created = await items.create(newAgendaItem({ triggerType: 'interval', intervalMs: 3_600_000 }));
+    expect((await items.findById(created.id))?.intervalMs).toBe(3_600_000);
   });
 });

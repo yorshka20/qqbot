@@ -3,6 +3,9 @@
 // Architecture:
 //   Cron items     → node-cron ScheduledTask (fires at cron time → agentLoop.run)
 //   Once items     → setTimeout (fires once at triggerAt → agentLoop.run)
+//   Interval items → setTimeout chained slot to slot (every intervalMs inside activeHours);
+//                    each run's delivered text is appended to the item's runThread so the
+//                    next run of the same window sees what was already said
 //   OnEvent items  → InternalEventBus subscription (fires on matching event type)
 //   OnMessage items→ InternalEventBus subscription to MESSAGE_RECEIVED_EVENT
 //                    (fires when watchKeywords / watchUserId match an incoming message)
@@ -22,6 +25,7 @@ import type { ActionHandler, ActionHandlerRegistry } from './ActionHandlerRegist
 import type { AgendaReporter } from './AgendaReporter';
 import type { AgentLoop } from './AgentLoop';
 import type { InternalEventBus } from './InternalEventBus';
+import { type IntervalSlot, nextIntervalSlot, threadEntriesForSlot } from './intervalSchedule';
 import { matchOnMessageEvent, parseWatchKeywords } from './onMessageMatch';
 import {
   type AgendaEventContext,
@@ -43,6 +47,8 @@ export class AgendaService {
   private cronTasks = new Map<string, ScheduledTask>();
   /** Running once timers keyed by AgendaItem.id */
   private onceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Next-slot timers of interval items keyed by AgendaItem.id */
+  private intervalTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Bound event handlers keyed by AgendaItem.id (for removal on disable/delete) */
   private eventHandlers = new Map<string, (event: AgendaSystemEvent) => void>();
   /** Expiry timers keyed by AgendaItem.id (items with expiresAt) */
@@ -97,6 +103,11 @@ export class AgendaService {
       clearTimeout(timer);
     }
     this.onceTimers.clear();
+
+    for (const timer of this.intervalTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.intervalTimers.clear();
 
     for (const timer of this.expiryTimers.values()) {
       clearTimeout(timer);
@@ -368,6 +379,9 @@ export class AgendaService {
       case 'once':
         this.scheduleOnce(item);
         break;
+      case 'interval':
+        this.scheduleInterval(item);
+        break;
       case 'onEvent':
         this.subscribeEvent(item);
         break;
@@ -435,6 +449,46 @@ export class AgendaService {
 
     this.onceTimers.set(item.id, timer);
     logger.debug(`[AgendaService] Scheduled once item "${item.name}" in ${Math.round(delay / 1000)}s`);
+  }
+
+  private scheduleInterval(item: AgendaItem): void {
+    if (!item.intervalMs || item.intervalMs < 60_000) {
+      logger.warn(`[AgendaService] Interval item "${item.name}" has no valid intervalMs, skipping`);
+      return;
+    }
+    this.armIntervalSlot(
+      item,
+      nextIntervalSlot({ intervalMs: item.intervalMs, activeHours: item.activeHours }, new Date()),
+    );
+  }
+
+  /**
+   * The next slot is armed before the current one fires, so a run that deletes or reschedules
+   * the item (fire budget, /agenda disable, schedule.md sync) cancels the right timer.
+   */
+  private armIntervalSlot(item: AgendaItem, slot: IntervalSlot): void {
+    const spec = { intervalMs: item.intervalMs ?? 0, activeHours: item.activeHours };
+    const timer = setTimeout(
+      async () => {
+        this.intervalTimers.delete(item.id);
+        // Strictly after max(now, slot): a timer that fires a little early must not pick the same slot again.
+        const after = new Date(Math.max(Date.now(), slot.at.getTime()));
+        this.armIntervalSlot(item, nextIntervalSlot(spec, after));
+        await this.fireItem(item, {
+          eventType: 'interval',
+          groupId: item.groupId,
+          userId: item.userId,
+          botSelfId: String(this.config.getBotUserId()),
+          data: undefined,
+          slot,
+        });
+      },
+      Math.max(slot.at.getTime() - Date.now(), 0),
+    );
+    this.intervalTimers.set(item.id, timer);
+    logger.debug(
+      `[AgendaService] Scheduled interval item "${item.name}" slot ${slot.index}/${slot.total} at ${slot.at.toISOString()}`,
+    );
   }
 
   private subscribeEvent(item: AgendaItem): void {
@@ -561,6 +615,12 @@ export class AgendaService {
       this.onceTimers.delete(id);
     }
 
+    const intervalTimer = this.intervalTimers.get(id);
+    if (intervalTimer) {
+      clearTimeout(intervalTimer);
+      this.intervalTimers.delete(id);
+    }
+
     const eventHandler = this.eventHandlers.get(id);
     if (eventHandler) {
       const eventType = (eventHandler as { _eventType?: string })._eventType;
@@ -596,8 +656,8 @@ export class AgendaService {
       return;
     }
 
-    // Cooldown gate (cron items skip this: the cron expression already controls frequency)
-    if (fresh.triggerType !== 'cron' && !this.cooldownPassed(fresh)) {
+    // Cooldown gate (cron and interval items skip this: their schedule already controls frequency)
+    if (fresh.triggerType !== 'cron' && fresh.triggerType !== 'interval' && !this.cooldownPassed(fresh)) {
       logger.debug(`[AgendaService] Item "${fresh.name}" in cooldown; skipping`);
       return;
     }
@@ -625,18 +685,16 @@ export class AgendaService {
     const budgetExhausted = fresh.maxFires != null && fireCount >= fresh.maxFires;
 
     try {
+      let delivered: string | null;
       switch (fresh.actionType) {
         case 'action':
-          await this.agentLoop.runAction(fresh, eventContext, this.actionHandlerRegistry);
+          delivered = await this.agentLoop.runAction(fresh, eventContext, this.actionHandlerRegistry);
           break;
         case 'subagent':
-          await this.agentLoop.runSubAgent(fresh, eventContext);
-          break;
-        case 'intent':
-          await this.agentLoop.run(fresh, eventContext);
+          delivered = await this.agentLoop.runSubAgent(fresh, eventContext);
           break;
         default:
-          await this.agentLoop.run(fresh, eventContext);
+          delivered = await this.agentLoop.run(fresh, eventContext);
           break;
       }
 
@@ -649,7 +707,19 @@ export class AgendaService {
       if (fresh.triggerType === 'once' || budgetExhausted) {
         await this.deleteItem(fresh.id);
       } else {
-        await this.getAccessor().update(fresh.id, { lastRunAt: startedAtIso, fireCount });
+        await this.getAccessor().update(fresh.id, {
+          lastRunAt: startedAtIso,
+          fireCount,
+          ...(eventContext.slot && {
+            runThread: {
+              windowStart: eventContext.slot.windowStart.toISOString(),
+              entries: [
+                ...threadEntriesForSlot(fresh.runThread, eventContext.slot),
+                { at: startedAtIso, round: eventContext.slot.index, text: delivered },
+              ],
+            },
+          }),
+        });
       }
     } catch (err) {
       logger.error(`[AgendaService] Item "${fresh.name}" execution failed:`, err);

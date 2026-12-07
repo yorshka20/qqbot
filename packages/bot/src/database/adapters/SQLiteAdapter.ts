@@ -4,6 +4,7 @@ import { Database } from 'bun:sqlite';
 import { mkdir, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { logger, randomUUID, resolveFromRepoRoot } from '@qqbot/shared';
+import { AGENDA_TRIGGER_TYPES } from '@/agenda/types';
 import type { DatabaseAdapter } from '../base/DatabaseAdapter';
 import type {
   AgendaItem,
@@ -25,6 +26,41 @@ import type {
 /**
  * SQLite model accessor implementation
  */
+function agendaItemsTableDDL(table: string, ifNotExists = ''): string {
+  const triggerTypes = AGENDA_TRIGGER_TYPES.map((t) => `'${t}'`).join(', ');
+  return `CREATE TABLE ${ifNotExists}${table} (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        groupId TEXT,
+        userId TEXT,
+        triggerType TEXT NOT NULL CHECK(triggerType IN (${triggerTypes})),
+        cronExpr TEXT,
+        triggerAt TEXT,
+        eventType TEXT,
+        eventFilter TEXT,
+        intent TEXT NOT NULL,
+        cooldownMs INTEGER NOT NULL DEFAULT 60000,
+        maxSteps INTEGER NOT NULL DEFAULT 3,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        lastRunAt TEXT,
+        nextRunAt TEXT,
+        metadata TEXT,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT NOT NULL,
+        actionType TEXT,
+        actionTarget TEXT,
+        actionParams TEXT,
+        watchKeywords TEXT,
+        watchUserId TEXT,
+        expiresAt TEXT,
+        maxFires INTEGER,
+        fireCount INTEGER,
+        intervalMs INTEGER,
+        activeHours TEXT,
+        runThread TEXT
+      )`;
+}
+
 class SQLiteModelAccessor<T extends BaseModel> implements ModelAccessor<T> {
   /**
    * Columns the model declares as boolean. SQLite has no boolean type and stores them as 0/1 in
@@ -240,7 +276,7 @@ class SQLiteModelAccessor<T extends BaseModel> implements ModelAccessor<T> {
     }
 
     // Parse JSON fields
-    const jsonFields = ['metadata', 'context', 'parameters', 'result', 'args', 'rawContent', 'config'];
+    const jsonFields = ['metadata', 'context', 'parameters', 'result', 'args', 'rawContent', 'config', 'runThread'];
     for (const field of jsonFields) {
       if (result[field] && typeof result[field] === 'string') {
         try {
@@ -384,34 +420,7 @@ export class SQLiteAdapter implements DatabaseAdapter {
         updatedAt TEXT NOT NULL,
         UNIQUE(groupId, userId)
       )`,
-      `CREATE TABLE IF NOT EXISTS agenda_items (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        groupId TEXT,
-        userId TEXT,
-        triggerType TEXT NOT NULL CHECK(triggerType IN ('cron', 'once', 'onEvent', 'onMessage')),
-        cronExpr TEXT,
-        triggerAt TEXT,
-        eventType TEXT,
-        eventFilter TEXT,
-        intent TEXT NOT NULL,
-        cooldownMs INTEGER NOT NULL DEFAULT 60000,
-        maxSteps INTEGER NOT NULL DEFAULT 3,
-        enabled INTEGER NOT NULL DEFAULT 1,
-        lastRunAt TEXT,
-        nextRunAt TEXT,
-        metadata TEXT,
-        createdAt TEXT NOT NULL,
-        updatedAt TEXT NOT NULL,
-        actionType TEXT,
-        actionTarget TEXT,
-        actionParams TEXT,
-        watchKeywords TEXT,
-        watchUserId TEXT,
-        expiresAt TEXT,
-        maxFires INTEGER,
-        fireCount INTEGER
-      )`,
+      agendaItemsTableDDL('agenda_items', 'IF NOT EXISTS '),
       `CREATE TABLE IF NOT EXISTS lan_internal_reports (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         clientId TEXT NOT NULL,
@@ -609,6 +618,9 @@ export class SQLiteAdapter implements DatabaseAdapter {
           ['expiresAt', 'TEXT'],
           ['maxFires', 'INTEGER'],
           ['fireCount', 'INTEGER'],
+          ['intervalMs', 'INTEGER'],
+          ['activeHours', 'TEXT'],
+          ['runThread', 'TEXT'],
         ];
         for (const [col, type] of lifecycleColumns) {
           if (!cols.has(col)) {
@@ -654,55 +666,28 @@ export class SQLiteAdapter implements DatabaseAdapter {
       logger.warn(`[SQLiteAdapter] Failed to migrate session LLM overrides to targets: ${error}`);
     }
 
-    // The original agenda_items CHECK constraint predates the 'onMessage' trigger
-    // type. SQLite cannot ALTER a CHECK, so tables created before it must be
-    // rebuilt (create new → copy → drop → rename) or every onMessage insert fails.
+    // SQLite cannot ALTER a CHECK constraint, so a table whose triggerType CHECK predates a trigger
+    // type must be rebuilt (create new → copy → drop → rename), or every insert of that type fails.
+    // The column-adding migration above has already run, so the old table has every column.
     try {
       const ddl = this.db
         .query(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'agenda_items'`)
         .get() as { sql?: string } | null;
-      if (ddl?.sql?.includes(`triggerType IN`) && !ddl.sql.includes('onMessage')) {
-        const columns =
-          'id, name, groupId, userId, triggerType, cronExpr, triggerAt, eventType, eventFilter, intent, ' +
-          'cooldownMs, maxSteps, enabled, lastRunAt, nextRunAt, metadata, createdAt, updatedAt, ' +
-          'actionType, actionTarget, actionParams, watchKeywords, watchUserId, expiresAt, maxFires, fireCount';
+      const missingType = AGENDA_TRIGGER_TYPES.some((t) => !ddl?.sql?.includes(`'${t}'`));
+      if (ddl?.sql?.includes(`triggerType IN`) && missingType) {
+        const columns = (this.db.query(`PRAGMA table_info(agenda_items)`).all() as Array<{ name: string }>)
+          .map((c) => c.name)
+          .join(', ');
         this.db.run('BEGIN');
         try {
-          this.db.run(
-            `CREATE TABLE agenda_items_new (
-              id TEXT PRIMARY KEY,
-              name TEXT NOT NULL,
-              groupId TEXT,
-              userId TEXT,
-              triggerType TEXT NOT NULL CHECK(triggerType IN ('cron', 'once', 'onEvent', 'onMessage')),
-              cronExpr TEXT,
-              triggerAt TEXT,
-              eventType TEXT,
-              eventFilter TEXT,
-              intent TEXT NOT NULL,
-              cooldownMs INTEGER NOT NULL DEFAULT 60000,
-              maxSteps INTEGER NOT NULL DEFAULT 3,
-              enabled INTEGER NOT NULL DEFAULT 1,
-              lastRunAt TEXT,
-              nextRunAt TEXT,
-              metadata TEXT,
-              createdAt TEXT NOT NULL,
-              updatedAt TEXT NOT NULL,
-              actionType TEXT,
-              actionTarget TEXT,
-              actionParams TEXT,
-              watchKeywords TEXT,
-              watchUserId TEXT,
-              expiresAt TEXT,
-              maxFires INTEGER,
-              fireCount INTEGER
-            )`,
-          );
+          this.db.run(agendaItemsTableDDL('agenda_items_new'));
           this.db.run(`INSERT INTO agenda_items_new (${columns}) SELECT ${columns} FROM agenda_items`);
           this.db.run(`DROP TABLE agenda_items`);
           this.db.run(`ALTER TABLE agenda_items_new RENAME TO agenda_items`);
           this.db.run('COMMIT');
-          logger.info('[SQLiteAdapter] Rebuilt agenda_items with onMessage in triggerType CHECK');
+          logger.info(
+            `[SQLiteAdapter] Rebuilt agenda_items with triggerType CHECK (${AGENDA_TRIGGER_TYPES.join(', ')})`,
+          );
         } catch (rebuildError) {
           this.db.run('ROLLBACK');
           throw rebuildError;

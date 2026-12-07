@@ -31,6 +31,7 @@ const ScheduleParseSchema = z.object({
   /**
    * Trigger string in schedule.md format:
    *   "cron 0 16 * * *"
+   *   "interval 2h 09:00-23:00"
    *   "once 2026-06-01T08:00:00"
    *   "onEvent group_member_join"
    */
@@ -116,14 +117,17 @@ export class ScheduleCommand implements CommandHandler {
       const isOnce = trigger.triggerType === 'once';
 
       if (!isOnce) {
-        // 1. Append to schedule.md (cron/onEvent only; once items are DB-only)
+        // 1. Append to schedule.md (cron/interval/onEvent only; once items are DB-only)
         await this.scheduleFileService.appendItem({
           name: parsed.name,
           triggerType: trigger.triggerType,
           cronExpr: trigger.cronExpr,
           triggerAt: trigger.triggerAt,
+          intervalMs: trigger.intervalMs,
+          activeHours: trigger.activeHours,
           eventType: trigger.eventType,
           groupId,
+          userId,
           cooldownMs,
           intent: parsed.intent,
         });
@@ -135,6 +139,8 @@ export class ScheduleCommand implements CommandHandler {
         triggerType: trigger.triggerType,
         cronExpr: trigger.cronExpr,
         triggerAt: trigger.triggerAt,
+        intervalMs: trigger.intervalMs,
+        activeHours: trigger.activeHours,
         eventType: trigger.eventType,
         groupId,
         userId,

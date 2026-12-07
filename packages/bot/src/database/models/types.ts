@@ -1,6 +1,7 @@
 // Database model types and interfaces
 
 import type { LLMTarget } from '@qqbot/llm';
+import type { AgendaItem } from '@/agenda/types';
 
 /**
  * Base model interface
@@ -207,30 +208,8 @@ export interface BilibiliDanmakuRecord extends BaseModel {
   receivedAt: Date;
 }
 
-/**
- * AgendaItem - persisted scheduled intent for the proactive action framework.
- * Trigger types: 'cron' (node-cron expr), 'once' (fire once at triggerAt), 'onEvent' (internal event bus).
- */
-export interface AgendaItem extends BaseModel {
-  name: string;
-  groupId?: string;
-  userId?: string;
-  triggerType: 'cron' | 'once' | 'onEvent';
-  cronExpr?: string;
-  triggerAt?: string;
-  eventType?: string;
-  eventFilter?: string; // JSON string
-  intent: string;
-  cooldownMs: number;
-  maxSteps: number;
-  enabled: boolean;
-  lastRunAt?: string;
-  nextRunAt?: string;
-  metadata?: Record<string, unknown>;
-  actionType?: 'intent' | 'subagent' | 'action'; // Execution mode (default: 'intent')
-  actionTarget?: string; // Subagent presetKey
-  actionParams?: string; // JSON string of parameters
-}
+/** Agenda items are modelled by the agenda module, which owns their fields. */
+export type { AgendaItem };
 
 /**
  * Per-(group, user, dimension) score row for the keyword-driven portrait system.

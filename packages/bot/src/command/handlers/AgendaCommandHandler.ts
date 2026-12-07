@@ -9,6 +9,7 @@
 import { logger } from '@qqbot/shared';
 import { inject, injectable } from 'tsyringe';
 import type { AgendaService } from '@/agenda/AgendaService';
+import { formatAgendaTrigger } from '@/agenda/formatTrigger';
 import type { ScheduleFileService } from '@/agenda/ScheduleFileService';
 import type { AgendaItem } from '@/agenda/types';
 import { DITokens } from '@/core/DITokens';
@@ -174,7 +175,7 @@ export class AgendaCommand implements CommandHandler {
   private formatItem(item: AgendaItem): string {
     const status = item.enabled ? '🟢' : '🔴';
     const llmTag = this.isLlmSourced(item) ? ' 🤖' : '';
-    const trigger = this.formatTrigger(item);
+    const trigger = formatAgendaTrigger(item);
     const lines = [
       `#${item.id} ${status} ${item.name}${llmTag}`,
       `   触发: ${trigger}`,
@@ -185,24 +186,5 @@ export class AgendaCommand implements CommandHandler {
     if (item.expiresAt) lines.push(`   过期: ${item.expiresAt}`);
     if (item.lastRunAt) lines.push(`   上次运行: ${item.lastRunAt}`);
     return lines.join('\n');
-  }
-
-  private formatTrigger(item: AgendaItem): string {
-    switch (item.triggerType) {
-      case 'cron':
-        return `cron ${item.cronExpr ?? ''}`;
-      case 'once':
-        return `once ${item.triggerAt ?? ''}`;
-      case 'onEvent':
-        return `onEvent ${item.eventType ?? ''}`;
-      case 'onMessage': {
-        const parts: string[] = [];
-        if (item.watchKeywords) parts.push(`关键词 ${item.watchKeywords}`);
-        if (item.watchUserId) parts.push(`用户 ${item.watchUserId}`);
-        return `onMessage ${parts.join(' + ')}`;
-      }
-      default:
-        return item.triggerType;
-    }
   }
 }

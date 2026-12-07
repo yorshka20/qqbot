@@ -21,11 +21,14 @@ function makeLoop(preferredProtocol: ProtocolName, sent: Array<{ groupId: number
       return 1;
     },
   } as unknown as MessageAPI;
-  const config = { getAPIConfig: () => ({ strategy: 'priority', preferredProtocol }) } as unknown as Config;
+  const config = {
+    getAPIConfig: () => ({ strategy: 'priority', preferredProtocol }),
+    getBotUserId: () => 10000003,
+  } as unknown as Config;
   return new AgentLoop(
     {} as LLMService,
     messageAPI,
-    {} as ConversationHistoryService,
+    { appendBotMessageToSession: async () => {} } as unknown as ConversationHistoryService,
     {} as PromptManager,
     {} as ToolManager,
     {} as HookManager,
@@ -67,5 +70,81 @@ describe('AgentLoop send protocol', () => {
 
     expect(seen.map((ctx) => ctx.protocol)).toEqual(['satori']);
     expect(sent).toEqual([{ groupId: 10000001, protocol: 'satori' }]);
+  });
+});
+
+describe('AgentLoop interval round', () => {
+  const jst = (wallClock: string) => new Date(`${wallClock}+09:00`);
+
+  it('shows the window progress and earlier runs, then persists the delivered text', async () => {
+    const prompts: string[] = [];
+    const history: Array<{ target: unknown; content: string }> = [];
+    const llmService = {
+      getAvailableProvider: async () => undefined,
+      generateWithTools: async (messages: Array<{ role: string; content: string }>) => {
+        prompts.push(messages[1].content);
+        return { text: '第三次提醒' };
+      },
+    } as unknown as LLMService;
+    const loop = new AgentLoop(
+      llmService,
+      { sendPrivateMessage: async () => 7 } as unknown as MessageAPI,
+      {
+        getRecentMessagesForSession: async () => [{ isBotReply: false, userId: 10000001, content: '喝过了' }],
+        appendBotMessageToSession: async (target: unknown, content: string) => {
+          history.push({ target, content });
+        },
+      } as unknown as ConversationHistoryService,
+      { render: () => '' } as unknown as PromptManager,
+      { getToolsByScope: () => [], toToolDefinitions: () => [] } as unknown as ToolManager,
+      {} as HookManager,
+      {} as AIService,
+      {} as SubAgentOrchestrator,
+      {
+        getAPIConfig: () => ({ strategy: 'priority', preferredProtocol: 'milky' }),
+        getBotUserId: () => 10000003,
+      } as unknown as Config,
+    );
+    const windowStart = jst('2026-12-07T09:00:00');
+    const reminder = {
+      id: '2',
+      name: '周期提醒',
+      userId: '10000001',
+      triggerType: 'interval',
+      intervalMs: 2 * 3_600_000,
+      activeHours: '09:00-17:00',
+      intent: '提醒我喝水，今天目标 2 升',
+      cooldownMs: 60_000,
+      maxSteps: 3,
+      enabled: true,
+      runThread: {
+        windowStart: windowStart.toISOString(),
+        entries: [
+          { at: jst('2026-12-07T09:00:00').toISOString(), round: 1, text: '第一次提醒' },
+          { at: jst('2026-12-07T11:00:00').toISOString(), round: 2, text: null },
+        ],
+      },
+    } as unknown as AgendaItem;
+
+    const delivered = await loop.run(reminder, {
+      eventType: 'interval',
+      userId: '10000001',
+      botSelfId: '10000003',
+      slot: {
+        at: jst('2026-12-07T13:00:00'),
+        index: 3,
+        total: 5,
+        windowStart,
+        windowEnd: jst('2026-12-07T17:00:00'),
+      },
+    });
+
+    expect(delivered).toBe('第三次提醒');
+    expect(prompts[0]).toContain('任务意图: 提醒我喝水，今天目标 2 升');
+    expect(prompts[0]).toContain('本时段进度: 第 3 次，共 5 次（时段 09:00–17:00，每 2 小时一次）');
+    expect(prompts[0]).toContain('- 09:00 第 1 次: 第一次提醒');
+    expect(prompts[0]).toContain('- 11:00 第 2 次: （未发送消息）');
+    expect(prompts[0]).toContain('喝过了');
+    expect(history).toEqual([{ target: { sessionType: 'user', targetId: '10000001' }, content: '第三次提醒' }]);
   });
 });

@@ -7,6 +7,7 @@ describe('parseDuration', () => {
     expect(parseDuration('250ms')).toBe(250);
     expect(parseDuration('30s')).toBe(30_000);
     expect(parseDuration('15m')).toBe(900_000);
+    expect(parseDuration('90min')).toBe(5_400_000);
     expect(parseDuration('2h')).toBe(7_200_000);
     expect(parseDuration('600000')).toBe(600_000);
   });

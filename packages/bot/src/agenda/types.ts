@@ -2,9 +2,11 @@
 
 import type { MessageSource } from '@/conversation/sources';
 import type { BaseModel } from '@/database/models/types';
+import type { IntervalSlot } from './intervalSchedule';
 
 /** Trigger type for an agenda item */
-export type AgendaTriggerType = 'cron' | 'once' | 'onEvent' | 'onMessage';
+export const AGENDA_TRIGGER_TYPES = ['cron', 'interval', 'once', 'onEvent', 'onMessage'] as const;
+export type AgendaTriggerType = (typeof AGENDA_TRIGGER_TYPES)[number];
 
 /**
  * Event type published by MessagePipeline for every processed real-IM message.
@@ -19,9 +21,11 @@ export const MESSAGE_RECEIVED_EVENT = 'message_received' as const;
 /**
  * AgendaItem - a persistent scheduled intent.
  * Stored in DB; survives restarts.
- * Supports four trigger modes:
+ * Supports five trigger modes:
  *   - cron:      fires on a cron schedule (e.g. "0 8 * * *")
  *   - once:      fires once at a specific time (triggerAt ISO string)
+ *   - interval:  fires every intervalMs inside a daily activeHours window; each run sees the
+ *                earlier runs of the same window (runThread)
  *   - onEvent:   fires when an internal system event matches eventType + optional eventFilter
  *   - onMessage: fires when an incoming chat message matches watchKeywords / watchUserId
  */
@@ -38,6 +42,12 @@ export interface AgendaItem extends BaseModel {
   cronExpr?: string;
   /** ISO date string (for 'once' trigger) */
   triggerAt?: string;
+  /** Milliseconds between runs (for 'interval' trigger) */
+  intervalMs?: number;
+  /** Daily window `HH:MM-HH:MM` the interval runs in (for 'interval' trigger); absent = whole day */
+  activeHours?: string;
+  /** What earlier runs of the current window delivered (for 'interval' trigger) */
+  runThread?: AgendaRunThread;
   /** Event type to listen for (for 'onEvent' trigger, e.g. 'group_member_join', 'keyword_match') */
   eventType?: string;
   /** JSON string: additional filter criteria for event matching (e.g. {"keyword":"晚安"}) */
@@ -78,6 +88,19 @@ export interface AgendaItem extends BaseModel {
   actionParams?: string;
 }
 
+/** One run of an interval item: what it delivered, or null when it chose to send nothing */
+export interface AgendaRunEntry {
+  at: string;
+  round: number;
+  text: string | null;
+}
+
+/** The runs of one interval window, reset when the next window starts */
+export interface AgendaRunThread {
+  windowStart: string;
+  entries: AgendaRunEntry[];
+}
+
 /** Data for creating a new AgendaItem (omits auto-managed fields) */
 export type CreateAgendaItemData = Omit<AgendaItem, 'id' | 'createdAt' | 'updatedAt'>;
 
@@ -93,6 +116,8 @@ export interface AgendaEventContext {
   botSelfId: string;
   /** Additional event data */
   data?: Record<string, unknown>;
+  /** The slot an interval item fired for */
+  slot?: IntervalSlot;
 }
 
 /**

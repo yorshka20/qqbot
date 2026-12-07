@@ -13,6 +13,14 @@
 //
 //   ---
 //
+//   ## 白天喝水提醒
+//   - 触发: `interval 2h 09:00-23:00`
+//   - 用户: `10000001`
+//
+//   提醒我按时喝水，今天目标 2 升。
+//
+//   ---
+//
 //   ## 新人欢迎
 //   - 触发: `onEvent group_member_join`
 //   - 群: `123456789`
@@ -34,6 +42,8 @@ import { dirname } from 'node:path';
 import { logger } from '@qqbot/shared';
 import type { PromptManager } from '@/ai';
 import type { AgendaService } from './AgendaService';
+import { formatAgendaTrigger } from './formatTrigger';
+import { parseIntervalTrigger } from './intervalSchedule';
 import type { AgendaItem, AgendaTriggerType, CreateAgendaItemData } from './types';
 
 /** Parsed item from one markdown section */
@@ -43,6 +53,8 @@ interface ParsedScheduleItem {
   triggerType: Exclude<AgendaTriggerType, 'onMessage'>;
   cronExpr?: string;
   triggerAt?: string;
+  intervalMs?: number;
+  activeHours?: string;
   eventType?: string;
   eventFilter?: string;
   groupId?: string;
@@ -63,8 +75,12 @@ export interface AppendItemData {
   triggerType: Exclude<AgendaTriggerType, 'onMessage'>;
   cronExpr?: string;
   triggerAt?: string;
+  intervalMs?: number;
+  activeHours?: string;
   eventType?: string;
   groupId?: string;
+  /** Written as `- 用户:` so a private-chat task keeps its target when the file is re-synced */
+  userId?: string;
   cooldownMs?: number;
   intent: string;
   actionType?: 'intent' | 'subagent' | 'action';
@@ -126,6 +142,8 @@ export class ScheduleFileService {
           triggerType: p.triggerType,
           cronExpr: p.cronExpr,
           triggerAt: p.triggerAt,
+          intervalMs: p.intervalMs,
+          activeHours: p.activeHours,
           eventType: p.eventType,
           eventFilter: p.eventFilter,
           groupId: p.groupId ?? existing.groupId,
@@ -187,13 +205,15 @@ export class ScheduleFileService {
    * Used by /schedule command to persist a newly created task to the file.
    */
   async appendItem(data: AppendItemData): Promise<void> {
-    const triggerStr = this.formatTrigger(data);
+    const triggerStr = formatAgendaTrigger(data);
     const cooldownStr = data.cooldownMs != null ? String(data.cooldownMs) : '60000';
 
     const lines: string[] = ['', '---', '', `## ${data.name}`, `- 触发: \`${triggerStr}\``];
 
     if (data.groupId) {
       lines.push(`- 群: \`${data.groupId}\``);
+    } else if (data.userId) {
+      lines.push(`- 用户: \`${data.userId}\``);
     }
 
     lines.push(`- 冷却: \`${cooldownStr}\``);
@@ -412,14 +432,29 @@ export class ScheduleFileService {
   }
 
   /**
-   * Parse trigger string: `cron 0 8 * * *` | `onEvent group_member_join` | `once 2026-06-01T08:00:00`
+   * Parse trigger string: `cron 0 8 * * *` | `interval 2h 09:00-23:00` | `onEvent group_member_join` |
+   * `once 2026-06-01T08:00:00`.
    * Public so external callers (e.g. ScheduleCommandHandler) can validate trigger strings.
    */
   parseTrigger(
     raw: string,
     name: string,
-  ): Pick<ParsedScheduleItem, 'triggerType' | 'cronExpr' | 'triggerAt' | 'eventType'> | null {
+  ): Pick<
+    ParsedScheduleItem,
+    'triggerType' | 'cronExpr' | 'triggerAt' | 'intervalMs' | 'activeHours' | 'eventType'
+  > | null {
     const s = raw.trim();
+
+    if (s.startsWith('interval ')) {
+      const spec = parseIntervalTrigger(s.slice('interval '.length));
+      if (!spec) {
+        logger.warn(
+          `[ScheduleFileService] Section "## ${name}": cannot parse interval trigger "${raw}" (expected e.g. "interval 90m 09:00-23:00", interval >= 1m)`,
+        );
+        return null;
+      }
+      return { triggerType: 'interval', ...spec };
+    }
 
     if (s.startsWith('cron ')) {
       const cronExpr = s.slice(5).trim();
@@ -525,18 +560,6 @@ export class ScheduleFileService {
       params: 'params',
     };
     return map[rawKey] ?? map[lower] ?? null;
-  }
-
-  /** Format trigger fields back to the schedule.md string representation. */
-  private formatTrigger(data: Pick<AppendItemData, 'triggerType' | 'cronExpr' | 'triggerAt' | 'eventType'>): string {
-    switch (data.triggerType) {
-      case 'cron':
-        return `cron ${data.cronExpr ?? ''}`;
-      case 'once':
-        return `once ${data.triggerAt ?? ''}`;
-      case 'onEvent':
-        return `onEvent ${data.eventType ?? ''}`;
-    }
   }
 
   private async readFile(): Promise<string | null> {
