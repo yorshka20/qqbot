@@ -32,7 +32,8 @@ export function isInternalUrl(url: string): boolean {
     return false;
   }
   if (parsed.protocol === 'file:') return true;
-  const host = parsed.hostname.toLowerCase();
+  // URL keeps the brackets around an IPv6 host.
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!host) return false;
   if (LOOPBACK_HOSTS.has(host)) return true;
   if (host.endsWith('.local')) return true;

@@ -1121,6 +1121,15 @@
       }
     }
   },
+  // Reverse image search (optional) — the `search_image_source` tool finds where a picture comes from.
+  // SauceNAO refuses API calls without a key: register at https://saucenao.com and put the key here or
+  // in the SAUCENAO_API_KEY environment variable (this file wins). Without one the tool says so.
+  // "imageSearch": {
+  //   "provider": "saucenao",
+  //   "fallbackOrder": [], // providers tried after the primary fails; do NOT repeat the primary
+  //   "maxResults": 5,
+  //   "saucenao": { "apiKey": "", "timeoutMs": 30000 }
+  // },
   // RAG configuration (optional) - vector retrieval for conversation history
   // When enabled: messages are embedded through an OpenAI-compatible embeddings API and stored in Qdrant;
   // reply stage queries by vector for context. Prerequisites: an embeddings API key and Qdrant running

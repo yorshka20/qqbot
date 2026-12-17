@@ -1,17 +1,19 @@
 # @qqbot/retrieval
 
-Retrieval without an LLM: **web search**, **page fetching** and **vector RAG**. The package never
-imports the bot. Deciding what to search, rendering results for a model and LLM filter-refine
+Retrieval without an LLM: **web search**, **page fetching**, **reverse image search** and
+**vector RAG**. The package never imports the bot. Deciding what to search, rendering results for a model and LLM filter-refine
 stay with their callers in the bot (`search` tool, proactive replies).
 
 ```
 src/
 ├── RetrievalService.ts   # Facade the bot injects (entry: @qqbot/retrieval/service)
-├── config.ts             # MCPConfig (config key `mcp`), RAGConfig (`rag`), RetrievalOptions
+├── config.ts             # MCPConfig (config key `mcp`), RAGConfig (`rag`), ImageSearchConfig (`imageSearch`), RetrievalOptions
 ├── tokens.ts             # RETRIEVAL_OPTIONS
 ├── searxng/              # SearchService (provider order + fallback), SearXNG direct and over MCP
 ├── serper/               # Serper.dev Google SERP client
 ├── fetch/                # PageContentFetchService (Readability), Jina Reader, SSRF guards
+├── imageSearch/          # ImageSearchService (provider order + fallback), ImageSearchProvider interface
+├── saucenao/             # SauceNAO client
 └── rag/                  # EmbeddingClient, QdrantClient, RAGService, chunkText
 ```
 
@@ -24,7 +26,7 @@ src/
 
 ## Wiring
 
-`RetrievalService` injects `RETRIEVAL_OPTIONS` (`{ mcp?, rag? }`) and `HealthCheckManager`. The
+`RetrievalService` injects `RETRIEVAL_OPTIONS` (`{ mcp?, rag?, imageSearch? }`) and `HealthCheckManager`. The
 bot registers the options in `core/wiring.ts` from its config. After the DI graph is up,
 `connectSearchTransports()` is awaited once so the SearXNG MCP child process is spawned and
 handshaken; HTTP transports need no such step. `killAllMcpChildren()` reaps those children on
@@ -45,6 +47,20 @@ shutdown.
 (article text via Readability, video page descriptions via per-host selectors), routing public URLs
 through Jina Reader when enabled. `urlGuards` refuses internal / private-network URLs. The optional
 `FetchProgressNotifier` is told which titles are about to be fetched.
+
+## Reverse image search
+
+`getImageSearchService().search({ data, mimeType })` finds where a picture comes from. It walks
+`imageSearch.provider`, then `imageSearch.fallbackOrder`, with the same contract as web search: it
+throws when no provider could serve the request, and an empty array means nothing was found. Callers
+pass bytes, not a URL, because chat image URLs expire and carry access tokens.
+
+- **SauceNAO** needs a key (`imageSearch.saucenao.apiKey`, or `SAUCENAO_API_KEY`, which the bot's
+  `Config` fills in). Quotas depend on the account, so none are hardcoded: the client reads what is
+  left from each response and pauses once a window is used up.
+- **Another provider** (Google Lens, trace.moe): implement `ImageSearchProvider`, add its name to
+  `ImageSearchProviderName` and its settings to `ImageSearchConfig`; the compiler then asks for its
+  entry in `PROVIDER_FACTORIES`.
 
 ## RAG
 

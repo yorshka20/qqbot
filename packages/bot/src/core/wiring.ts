@@ -28,7 +28,11 @@ export function registerProviders(config: Config, apiClient: APIClient): void {
   container.registerInstance(DITokens.CONFIG, config);
   container.registerInstance(DITokens.API_CLIENT, apiClient);
   container.registerInstance(PROJECT_REGISTRY_OPTIONS, config.getProjectRegistryConfig() ?? {});
-  container.registerInstance(RETRIEVAL_OPTIONS, { mcp: config.getMCPConfig(), rag: config.getRAGConfig() });
+  container.registerInstance(RETRIEVAL_OPTIONS, {
+    mcp: config.getMCPConfig(),
+    rag: config.getRAGConfig(),
+    imageSearch: config.getImageSearchConfig(),
+  });
 
   // Registries whose contents come from config or decorator metadata, assembled on build.
   container.registerSingletonFactory(DITokens.AI_MANAGER, () => createAIManager(config));

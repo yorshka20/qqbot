@@ -293,8 +293,8 @@ them, so the dependency only ever runs bot → package.
   the bot — so do `LLMService`'s own types (tool-loop options, trace entries) in `packages/bot/src/ai/types.ts`.
 - **`@qqbot/retrieval`** (`packages/retrieval/`) — retrieval without an LLM: web search (SearXNG
   direct or over MCP, Serper, provider fallback), page fetching (Readability, Jina Reader, SSRF
-  guards) and vector RAG (embeddings + Qdrant). Its config types (`MCPConfig` for the `mcp` key,
-  `RAGConfig` for `rag`) live in `src/config.ts`. `RetrievalService` is the separate
+  guards), reverse image search (SauceNAO) and vector RAG (embeddings + Qdrant). Its config types
+  (`MCPConfig` for the `mcp` key, `RAGConfig` for `rag`, `ImageSearchConfig` for `imageSearch`) live in `src/config.ts`. `RetrievalService` is the separate
   `@qqbot/retrieval/service` entry (a tsyringe singleton) and injects the package's
   `RETRIEVAL_OPTIONS`, which `core/wiring.ts` registers. Deciding what to search, rendering results
   for a model (the `search` tool) and LLM filter-refine (proactive replies) stay in the bot, as does

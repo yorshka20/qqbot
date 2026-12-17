@@ -35,6 +35,7 @@ export { RunShellToolExecutor } from './RunShellToolExecutor';
 export { ScheduleTaskToolExecutor } from './ScheduleTaskToolExecutor';
 export { SearchChatHistoryToolExecutor } from './SearchChatHistoryToolExecutor';
 export { SearchCodeToolExecutor } from './SearchCodeToolExecutor';
+export { SearchImageSourceToolExecutor } from './SearchImageSourceToolExecutor';
 export { SearchMemoryToolExecutor } from './SearchMemoryToolExecutor';
 export { SearchToolExecutor } from './SearchToolExecutor';
 export { SendMessageToolExecutor } from './SendMessageToolExecutor';

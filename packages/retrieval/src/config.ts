@@ -1,4 +1,5 @@
-// Retrieval configuration: web search (config key `mcp`) and vector RAG (config key `rag`).
+// Retrieval configuration: web search (config key `mcp`), vector RAG (`rag`) and reverse image
+// search (`imageSearch`).
 
 export interface ProxyConfig {
   http?: string;
@@ -142,8 +143,30 @@ export interface RAGConfig {
   conversationWindowMaxMessages?: number;
 }
 
+// Reverse image search
+
+export type ImageSearchProviderName = 'saucenao';
+
+export interface SauceNaoConfig {
+  /** The application may fill it from the SAUCENAO_API_KEY environment variable. */
+  apiKey?: string;
+  /** Per-request timeout in ms (default: 30000). */
+  timeoutMs?: number;
+}
+
+export interface ImageSearchConfig {
+  /** Default "saucenao". */
+  provider?: ImageSearchProviderName;
+  /** Providers tried, in order, after `provider` fails; the primary is NOT repeated here. */
+  fallbackOrder?: ImageSearchProviderName[];
+  /** Matches returned per search (default: 5). */
+  maxResults?: number;
+  saucenao?: SauceNaoConfig;
+}
+
 /** What `RetrievalService` is built from; the application registers it under `RETRIEVAL_OPTIONS`. */
 export interface RetrievalOptions {
   mcp?: MCPConfig;
   rag?: RAGConfig;
+  imageSearch?: ImageSearchConfig;
 }

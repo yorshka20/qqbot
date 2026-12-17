@@ -9,7 +9,7 @@ import type {
   TicketsConfig,
 } from '@qqbot/agent-cluster';
 import type { LLMTarget } from '@qqbot/llm';
-import type { MCPConfig, RAGConfig } from '@qqbot/retrieval';
+import type { ImageSearchConfig, MCPConfig, RAGConfig } from '@qqbot/retrieval';
 import { ConfigError, getRepoRoot, logger } from '@qqbot/shared';
 import { loadConfigAuto } from './loadConfigDir';
 // Import all config types
@@ -94,6 +94,8 @@ export interface BotConfig {
   tts?: TTSConfig;
   mcp?: MCPConfig;
   rag?: RAGConfig;
+  /** Reverse image search (the `search_image_source` tool). */
+  imageSearch?: ImageSearchConfig;
   staticServer?: StaticServerConfig;
   fileReadService?: FileReadServiceConfig;
   codingAgent?: CodingAgentConfig;
@@ -508,6 +510,13 @@ export class Config {
 
   getRAGConfig(): RAGConfig | undefined {
     return this.config.rag;
+  }
+
+  /** The SauceNAO key may come from the config or from SAUCENAO_API_KEY; the config wins. */
+  getImageSearchConfig(): ImageSearchConfig {
+    const config = this.config.imageSearch;
+    const apiKey = config?.saucenao?.apiKey || process.env.SAUCENAO_API_KEY;
+    return { ...config, saucenao: { ...config?.saucenao, apiKey } };
   }
 
   getStaticServerConfig(): StaticServerConfig | undefined {

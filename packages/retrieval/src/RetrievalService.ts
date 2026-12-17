@@ -1,10 +1,11 @@
-// Retrieval service - unified facade for web search and vector RAG
+// Retrieval service - unified facade for web search, reverse image search and vector RAG
 
 import { logger } from '@qqbot/shared';
 import { HealthCheckManager } from '@qqbot/shared/health';
 import { inject, singleton } from 'tsyringe';
 import type { MCPConfig, RAGConfig, RetrievalOptions } from './config';
 import { PageContentFetchService } from './fetch';
+import { ImageSearchService } from './imageSearch';
 import { RAGService } from './rag/RAGService';
 import type { RAGDocument, RAGSearchMultiOptions, RAGSearchOptions, RAGSearchResult } from './rag/types';
 import { SearchService } from './searxng/SearchService';
@@ -16,6 +17,7 @@ export class RetrievalService {
   private searchService: SearchService;
   private ragService: RAGService | null = null;
   private readonly pageContentFetchService: PageContentFetchService;
+  private readonly imageSearchService: ImageSearchService;
 
   constructor(
     @inject(RETRIEVAL_OPTIONS) options: RetrievalOptions,
@@ -31,6 +33,8 @@ export class RetrievalService {
       healthCheckManager,
       pageContentFetchService: this.pageContentFetchService,
     });
+
+    this.imageSearchService = new ImageSearchService(options.imageSearch);
 
     if (ragConfig?.enabled) {
       this.ragService = new RAGService(ragConfig);
@@ -74,6 +78,10 @@ export class RetrievalService {
 
   isSearchEnabled(): boolean {
     return this.searchService.isEnabled();
+  }
+
+  getImageSearchService(): ImageSearchService {
+    return this.imageSearchService;
   }
 
   // --- RAG (delegate to RAGService) ---

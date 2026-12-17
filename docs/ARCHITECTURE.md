@@ -1204,8 +1204,8 @@ either server widens what any host on that network can do as the bot.
 
 ### Search transports
 
-Search, page fetching and RAG are the `@qqbot/retrieval` package (`packages/retrieval/`), which has
-no LLM inside: the `search` tool renders results for the model, and proactive replies run the LLM
+Search, page fetching, reverse image search and RAG are the `@qqbot/retrieval` package
+(`packages/retrieval/`), which has no LLM inside: the `search` tool renders results for the model, and proactive replies run the LLM
 filter-refine over them.
 
 `SearchService` owns all three search transports and picks one from
@@ -1217,6 +1217,10 @@ performs a handshake, so it is connected separately via
 the choice in one constructor is deliberate — when the MCP transport was built
 outside the service and injected back in, the gate drifted out of sync with the
 provider/mode it was supposed to follow.
+
+`ImageSearchService` follows the same provider-order shape for reverse image search
+(config key `imageSearch`, SauceNAO today); the `search_image_source` tool turns a URL, an
+`<image_segment>` id or the current message's picture into bytes and renders the matches.
 
 There is deliberately no generic MCP-client layer. The tool name, the result
 parser, and the `SEARXNG_*` env mapping are all SearXNG-specific, and MCP tools

@@ -3,12 +3,10 @@
 import type { ContentPart } from '@qqbot/llm';
 import { logger } from '@qqbot/shared';
 import { inject, injectable } from 'tsyringe';
-import { extractImagesFromSegmentsAsync, normalizeVisionImages } from '@/ai/utils/imageUtils';
+import { normalizeVisionImages } from '@/ai/utils/imageUtils';
+import { ImageReferenceError, resolveStoredMessageImage } from '@/ai/utils/storedMessageImage';
 import { MessageAPI } from '@/api/methods/MessageAPI';
 import { DatabaseManager } from '@/database/DatabaseManager';
-import type { Message } from '@/database/models/types';
-import { collectViewableImageSegments } from '@/message/imageSegments';
-import type { MessageSegment } from '@/message/types';
 import { Tool } from '../decorators';
 import type { ToolCall, ToolExecutionContext, ToolResult } from '../types';
 import { BaseToolExecutor } from './BaseToolExecutor';
@@ -56,89 +54,15 @@ export class FetchImageToolExecutor extends BaseToolExecutor {
       return this.error('请提供图片标识符 (image_id)', 'Missing required parameter: image_id');
     }
 
-    // Parse image_id: "messageId:imageIndex"
-    const colonIndex = imageId.lastIndexOf(':');
-    if (colonIndex === -1) {
-      return this.error(
-        `无效的图片标识符格式: ${imageId}。应为 "messageId:imageIndex"`,
-        `Invalid image_id format: ${imageId}`,
-      );
-    }
-
-    const messageId = imageId.substring(0, colonIndex);
-    const imageIndex = parseInt(imageId.substring(colonIndex + 1), 10);
-    if (Number.isNaN(imageIndex) || imageIndex < 0) {
-      return this.error(
-        `无效的图片索引: ${imageId.substring(colonIndex + 1)}`,
-        `Invalid image index in image_id: ${imageId}`,
-      );
-    }
-
-    // Look up message in database
-    const adapter = this.databaseManager.getAdapter();
-    if (!adapter?.isConnected()) {
-      return this.error('数据库未连接', 'Database not connected');
-    }
-
-    const messagesModel = adapter.getModel('messages');
-    const message: Message | null = await messagesModel.findById(messageId);
-    if (!message) {
-      return this.error(`未找到消息: ${messageId}`, `Message not found: ${messageId}`);
-    }
-
-    // Parse rawContent to get segments.
-    // SQLite adapter auto-parses JSON fields, so rawContent may already be an array.
-    if (!message.rawContent) {
-      return this.error('该消息没有保存原始内容（无图片数据）', 'Message has no rawContent');
-    }
-
-    let segments: MessageSegment[];
-    if (Array.isArray(message.rawContent)) {
-      segments = message.rawContent as MessageSegment[];
-    } else if (typeof message.rawContent === 'string') {
-      try {
-        const parsed = JSON.parse(message.rawContent);
-        if (!Array.isArray(parsed)) {
-          return this.error('消息原始内容格式无效', 'rawContent is not an array');
-        }
-        segments = parsed as MessageSegment[];
-      } catch {
-        return this.error('消息原始内容解析失败', 'Failed to parse rawContent');
-      }
-    } else {
-      return this.error('消息原始内容格式无效', 'rawContent is not a string or array');
-    }
-
-    // Count viewable images and find the target. The index comes from an <image_segment>
-    // tag, so this list must be the one that produced it.
-    const imageSegments = collectViewableImageSegments(segments);
-    if (imageSegments.length === 0) {
-      return this.error('该消息中没有图片', 'No image segments in message');
-    }
-    if (imageIndex >= imageSegments.length) {
-      return this.error(
-        `图片索引 ${imageIndex} 超出范围，该消息共有 ${imageSegments.length} 张图片`,
-        `Image index ${imageIndex} out of range (${imageSegments.length} images)`,
-      );
-    }
-
-    // Extract only the target image segment
-    const targetSegment = imageSegments[imageIndex];
-
-    // Try to resolve resource_id via MessageAPI when hookContext provides message context
-    const hookContext = context.hookContext;
-    const getResourceUrl = hookContext?.message
-      ? (resourceId: string) => this.messageAPI.getResourceTempUrl(resourceId, hookContext.message)
-      : undefined;
-
     try {
-      const visionImages = await extractImagesFromSegmentsAsync([targetSegment], getResourceUrl);
-      if (visionImages.length === 0) {
-        return this.error('无法提取图片数据（URL 和 resource_id 均不可用）', 'Failed to extract image from segment');
-      }
+      const { messageId, imageIndex, image } = await resolveStoredMessageImage(
+        imageId,
+        { databaseManager: this.databaseManager, messageAPI: this.messageAPI },
+        context.hookContext?.message,
+      );
 
       // Normalize to base64
-      const normalized = await normalizeVisionImages(visionImages, {
+      const normalized = await normalizeVisionImages([image], {
         timeout: 30000,
         maxSize: 10 * 1024 * 1024,
       });
@@ -170,6 +94,9 @@ export class FetchImageToolExecutor extends BaseToolExecutor {
         contentParts,
       };
     } catch (err) {
+      if (err instanceof ImageReferenceError) {
+        return this.error(err.reply, err.message);
+      }
       const errMsg = err instanceof Error ? err.message : String(err);
       logger.error(`[FetchImageToolExecutor] Failed to fetch image: ${errMsg}`);
       return this.error(`图片获取失败: ${errMsg}`, `Image fetch failed: ${errMsg}`);
