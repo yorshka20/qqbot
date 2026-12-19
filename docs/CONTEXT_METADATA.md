@@ -72,7 +72,7 @@ These keys control whether and how the message should be processed.
 ### `whitelistDenied`
 
 - **Type**: `boolean`
-- **Set By**: RECEIVE stage only. `BlacklistPlugin` when the sender is blacklisted; `WhitelistPlugin` when: private not in user whitelist, or group not in group whitelist. Exception: a message that @s the bot, sent by a bot admin or the owner, is not denied in a non-whitelisted group (the rest of that group stays denied). The blacklist runs first and is never overridden.
+- **Set By**: RECEIVE stage only. `BlacklistPlugin` when the sender is blacklisted; `WhitelistPlugin` when: private not in user whitelist, or group not in group whitelist. Exception: a message from a bot admin or the owner is not denied in a non-whitelisted group; it gets `whitelistGroupCapabilities` = `reply` (plus `command` when it @s the bot) and no `whitelistGroup`, so the usual reply triggers (@, wake word, provider name) work and nothing unprompted does (`isAdminOutsideWhitelist`). The blacklist runs first and is never overridden.
 - **Read By**: `Lifecycle`, `HookManager`, `ProactiveConversationPlugin` (only flag used to skip proactive), `TaskSystem`, and plugins that respect access control (Echo, LightApp, MemoryTrigger).
 - **Purpose**: Access denied; no reply and no proactive; PREPROCESS and COMPLETE still run (e.g. non-whitelist group gets DB/RAG persistence and GroupDownload via event).
 - **Lifecycle**: Set in RECEIVE; Lifecycle skips to COMPLETE when this or `postProcessOnly` is set after each stage.

@@ -4,6 +4,7 @@ import { DITokens } from '@/core/DITokens';
 import type { HookContext, HookResult } from '@/hooks/types';
 import { MessageUtils } from '@/message/MessageUtils';
 import type { PermissionChecker } from '@/permission/types';
+import { WHITELIST_CAPABILITY } from '@/utils/whitelistCapabilities';
 import { Hook, RegisterPlugin } from '../decorators';
 import { PluginBase } from '../PluginBase';
 
@@ -150,24 +151,27 @@ export class WhitelistPlugin extends PluginBase {
   }
 
   /**
-   * A bot admin (or the owner) may address the bot in any group by @-ing it. Only that message is let
-   * through: the group stays non-whitelisted, so nothing else in it triggers the bot.
+   * What the sender may do in a non-whitelisted group; undefined = nothing. A bot admin (or the owner)
+   * can call the bot with any reply trigger. Commands need an @, because `/xxx` in such a group may be
+   * meant for another bot.
    */
-  private isAdminAtBot(context: HookContext): boolean {
+  private getCapabilitiesOutsideWhitelist(context: HookContext): string[] | undefined {
     const { message } = context;
-    if (!MessageUtils.isAtBot(message, context.metadata.get('botSelfId'))) {
-      return false;
+    const permissionChecker = getContainer().resolve<PermissionChecker>(DITokens.PERMISSION_CHECKER);
+    if (!permissionChecker.isAdmin(message.userId, message.protocol)) {
+      return undefined;
     }
-    return getContainer()
-      .resolve<PermissionChecker>(DITokens.PERMISSION_CHECKER)
-      .isAdmin(message.userId, message.protocol);
+    return MessageUtils.isAtBot(message, context.metadata.get('botSelfId'))
+      ? [WHITELIST_CAPABILITY.reply, WHITELIST_CAPABILITY.command]
+      : [WHITELIST_CAPABILITY.reply];
   }
 
   /**
    * Run earliest in RECEIVE only. Sets whitelistDenied / postProcessOnly / whitelistUser / whitelistGroup.
    * Bot or private not in whitelist: postProcessOnly (Lifecycle skips to COMPLETE after RECEIVE).
    * Group not in whitelist: whitelistDenied only (PREPROCESS runs, then Lifecycle skips to COMPLETE),
-   * except a bot admin's @bot message, which gets no flag at all. A deny already set by BlacklistPlugin stays.
+   * except a bot admin's message, which gets whitelistGroupCapabilities without whitelistGroup.
+   * A deny already set by BlacklistPlugin stays.
    * Group/private in whitelist: whitelistGroup or whitelistUser (no deny flags).
    */
   @Hook({
@@ -199,9 +203,11 @@ export class WhitelistPlugin extends PluginBase {
 
     // Group: set whitelistDenied only when not effectively in whitelist (config or dynamic allow, and not dynamic deny).
     if (!groupId || !this.isGroupEffectivelyAllowed(groupId)) {
-      if (this.isAdminAtBot(context)) {
+      const adminCaps = this.getCapabilitiesOutsideWhitelist(context);
+      if (adminCaps) {
+        context.metadata.set('whitelistGroupCapabilities', adminCaps);
         logger.info(
-          `[WhitelistPlugin] Admin @bot in non-whitelisted group | messageId=${messageId} | userId=${userId} | groupId=${groupId}`,
+          `[WhitelistPlugin] Admin in non-whitelisted group | messageId=${messageId} | userId=${userId} | groupId=${groupId} | capabilities=${adminCaps.join(',')}`,
         );
         return true;
       }

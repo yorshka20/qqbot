@@ -316,7 +316,7 @@ Lifecycle.execute(ctx)
     │  │ Stage 1: RECEIVE                                            │
     │  │   hook: onMessageReceived                                   │
     │  │   WhitelistPlugin gates unauthorized messages here           │
-    │  │   (a bot admin's @bot message passes in any group)           │
+    │  │   (a bot admin can call the bot in any group)                │
     │  ├─────────────────────────────────────────────────────────────┤
     │  │ Stage 2: PREPROCESS                                         │
     │  │   routeCommand() → parse command                            │

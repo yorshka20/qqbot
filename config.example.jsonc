@@ -220,7 +220,7 @@
       //   "config": { "wakeWords": [] }
       // },
       // Whitelist plugin: access control. Use "groups" for per-group limited capabilities (reply, command, proactive, reaction, subagent, echo).
-      // In a group that is not listed, only bot.owner / bot.admins can use the bot, by @-ing it.
+      // In a group that is not listed, only bot.owner / bot.admins can call the bot (@, wake word, provider name; commands need an @).
       // Example: group 672372860 only proactive + @bot reply (no command, reaction, echo, subagent).
       {
         "name": "whitelist",

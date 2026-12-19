@@ -1,5 +1,7 @@
 import 'reflect-metadata';
-import { describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { getContainer } from '@/core/DIContainer';
+import { DITokens } from '@/core/DITokens';
 import { HookMetadataMap } from '@/hooks/metadata';
 import type { HookContext } from '@/hooks/types';
 import { WhitelistPlugin } from '../WhitelistPlugin';
@@ -41,6 +43,14 @@ function makeHookContext(opts: {
 }
 
 describe('WhitelistPlugin access control', () => {
+  beforeEach(() => {
+    getContainer().registerInstance(DITokens.PERMISSION_CHECKER, { isAdmin: () => false }, { allowOverride: true });
+  });
+
+  afterEach(() => {
+    getContainer().clear();
+  });
+
   it('sets postProcessOnly and whitelistDenied for bot own messages', async () => {
     const plugin = new WhitelistPlugin({
       name: 'whitelist',

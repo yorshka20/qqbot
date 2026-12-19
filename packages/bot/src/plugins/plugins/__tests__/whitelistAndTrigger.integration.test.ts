@@ -1,7 +1,7 @@
 /**
  * Integration tests: WhitelistPlugin + MessageTriggerPlugin (+ ProactiveConversationPlugin) in pipeline order.
  * Ensures:
- * - Non-whitelist group: a bot admin's @bot message passes unless the sender is blacklisted.
+ * - Non-whitelist group: a bot admin can trigger a reply unless the sender is blacklisted.
  * - Non-whitelist group, anything else: whitelistDenied set by WhitelistPlugin (RECEIVE only); Lifecycle skips to COMPLETE after PREPROCESS.
  * - Whitelist group: command and message handling both work (whitelistGroup set, pipeline continues).
  * - Whitelist group + no direct trigger: postProcessOnly set by MessageTrigger; ProactiveConversationPlugin still schedules (only skips on whitelistDenied).
@@ -13,7 +13,7 @@ import { PromptManager } from '@/ai/prompt/PromptManager';
 import { ProviderRouter } from '@/ai/routing/ProviderRouter';
 import { CommandBuilder } from '@/command/CommandBuilder';
 import { getContainer } from '@/core/DIContainer';
-import { isNoReplyPath } from '@/context/HookContextHelpers';
+import { hasWhitelistCapability, isAdminOutsideWhitelist, isNoReplyPath } from '@/context/HookContextHelpers';
 import { DITokens } from '@/core/DITokens';
 import { HookMetadataMap } from '@/hooks/metadata';
 import type { HookContext } from '@/hooks/types';
@@ -93,6 +93,7 @@ function makeHookContext(opts: {
 async function initWhitelist(
   config: { groupIds?: string[] | number[]; groups?: Array<{ id: string; capabilities?: string[] }> } = {},
 ) {
+  getContainer().registerInstance(DITokens.PERMISSION_CHECKER, { isAdmin: () => false }, { allowOverride: true });
   const plugin = new WhitelistPlugin({
     name: 'whitelist',
     version: 'test',
@@ -172,7 +173,7 @@ describe('Whitelist + MessageTrigger integration', () => {
     });
   });
 
-  describe('non-whitelist group: only a bot admin can address the bot, by @', () => {
+  describe('non-whitelist group: only a bot admin can call the bot', () => {
     const OWNER = 10000001;
     const ADMIN = 10000002;
     const USER = 10000003;
@@ -182,7 +183,7 @@ describe('Whitelist + MessageTrigger integration', () => {
     const blacklistingAdmin: BlacklistConfig[] = [{ userIds: [ADMIN] }, { groups: { '1': [ADMIN] } }];
 
     async function run(
-      opts: Omit<Parameters<typeof makeHookContext>[0], 'messageText'>,
+      opts: Partial<Parameters<typeof makeHookContext>[0]>,
       blacklistConfig: BlacklistConfig = {},
     ) {
       const blacklist = new BlacklistPlugin({ name: 'blacklist', version: 'test', description: 'test' });
@@ -200,7 +201,7 @@ describe('Whitelist + MessageTrigger integration', () => {
         } as never),
         { allowOverride: true },
       );
-      const context = makeHookContext({ messageText: 'wakebot hello', ...opts });
+      const context = makeHookContext({ messageText: 'hello', ...opts });
       blacklist.onMessageReceived(context);
       whitelist.onMessageReceived(context);
       await trigger.onMessagePreprocess(context);
@@ -219,12 +220,41 @@ describe('Whitelist + MessageTrigger integration', () => {
       expect(isNoReplyPath(context)).toBe(false);
     });
 
-    it('denies an admin message that does not @ the bot, even with a wake word', async () => {
-      expect(isNoReplyPath(await run({ userId: ADMIN }))).toBe(true);
+    const textTriggers: Array<[string, string, string | undefined]> = [
+      ['wakebot 你好', 'wakeWordConfig', undefined],
+      ['claude 你好', 'providerName', 'anthropic'],
+      ['gpt 你好', 'providerName', 'openai'],
+      ['gemini 你好', 'providerName', 'gemini'],
+      ['紫色高手 你好', 'providerName', 'gemini'],
+    ];
+
+    it.each(textTriggers)('lets an admin trigger a reply with "%s"', async (messageText, type, providerName) => {
+      const context = await run({ userId: ADMIN, messageText });
+      expect(isNoReplyPath(context)).toBe(false);
+      expect(context.metadata.get('replyTriggerType')).toBe(type as 'providerName');
+      expect(context.metadata.get('resolvedProviderPrefix')?.providerName).toBe(providerName);
+    });
+
+    it.each(textTriggers)('denies an ordinary user saying "%s"', async (messageText) => {
+      expect((await run({ userId: USER, messageText })).metadata.get('whitelistDenied')).toBe(true);
     });
 
     it('denies an ordinary user who @s the bot', async () => {
       expect((await run({ userId: USER, segments: atBot })).metadata.get('whitelistDenied')).toBe(true);
+    });
+
+    it('stays silent on admin chatter and gives it no unprompted capability', async () => {
+      const context = await run({ userId: ADMIN });
+      expect(isNoReplyPath(context)).toBe(true);
+      expect(isAdminOutsideWhitelist(context)).toBe(true);
+      for (const capability of ['proactive', 'echo', 'subagent', 'reaction']) {
+        expect(hasWhitelistCapability(context, capability)).toBe(false);
+      }
+    });
+
+    it('ignores an admin command that does not @ the bot', async () => {
+      const context = await run({ userId: ADMIN, messageText: '/echo', command: { name: 'echo', args: [] } });
+      expect(isNoReplyPath(context)).toBe(true);
     });
 
     it.each(blacklistingAdmin)(

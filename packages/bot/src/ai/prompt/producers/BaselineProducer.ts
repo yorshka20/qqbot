@@ -1,3 +1,4 @@
+import { isAdminOutsideWhitelist } from '@/context/HookContextHelpers';
 import type { PromptInjectionContext, PromptInjectionProducer } from '@/conversation/promptInjection/types';
 import type { PromptManager } from '../PromptManager';
 
@@ -9,7 +10,8 @@ import type { PromptManager } from '../PromptManager';
  *
  * Reads `whitelistGroupCapabilities` from `hookContext.metadata` to
  * decide whether to inject `llm.whitelist_limited.system` as
- * `whitelistLimitedFragment` variable. The text describing introspective
+ * `whitelistLimitedFragment` variable (it describes a whitelisted group with
+ * limited permissions, so not an admin's message from outside the whitelist). The text describing introspective
  * context blocks renders only for a provider that accepts introspection,
  * so each provider still gets one fixed base prefix.
  */
@@ -22,7 +24,7 @@ export function createBaselineProducer(deps: { promptManager: PromptManager }): 
     produce(ctx: PromptInjectionContext) {
       const groupCaps = ctx.hookContext.metadata.get('whitelistGroupCapabilities');
       const whitelistLimitedFragment =
-        Array.isArray(groupCaps) && groupCaps.length > 0
+        Array.isArray(groupCaps) && groupCaps.length > 0 && !isAdminOutsideWhitelist(ctx.hookContext)
           ? (promptManager.render('llm.whitelist_limited.system') ?? '').trim()
           : '';
       const fragment =

@@ -41,13 +41,13 @@ export interface HookContextMetadata {
   // Access Control & Processing Mode
   /** No direct reply path: skip PROCESS (set by WhitelistPlugin for bot/private deny, or by MessageTriggerPlugin when no @/wake word). Lifecycle skips to COMPLETE. Proactive can still run when whitelistGroup. */
   postProcessOnly: boolean;
-  /** Access denied: set by WhitelistPlugin (private/group not in whitelist, unless a bot admin @s the bot in the group) or BlacklistPlugin. No reply, no proactive; only persistence and event-based plugins. */
+  /** Access denied: set by WhitelistPlugin (private/group not in whitelist, unless a bot admin sent the group message) or BlacklistPlugin. No reply, no proactive; only persistence and event-based plugins. */
   whitelistDenied: boolean;
   /** When true, this group has opted in to send replies as forward (Milky); set at process start from conversation config. */
   groupUseForwardMsg: boolean;
   whitelistUser: boolean;
   whitelistGroup: boolean;
-  /** When set, this group has limited permissions: only these capability keys are allowed. Unset or empty = full access. Set by WhitelistPlugin when group is in groups config with non-empty capabilities. */
+  /** When set, this group has limited permissions: only these capability keys are allowed. Unset or empty = full access. Set by WhitelistPlugin when group is in groups config with non-empty capabilities, or, without whitelistGroup, for a bot admin's message in a non-whitelisted group. */
   whitelistGroupCapabilities?: string[];
 
   // Proactive conversation (thread): when in active thread, reply without @bot

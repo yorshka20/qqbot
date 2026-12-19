@@ -142,6 +142,7 @@ describe('Whitelist functional: non-whitelist skipped but DB+RAG run', () => {
     lifecycle.registerSystem(createSpySystem('database-persistence', dbSpy));
     lifecycle.registerSystem(createSpySystem('rag-persistence', ragSpy));
 
+    getContainer().registerInstance(DITokens.PERMISSION_CHECKER, { isAdmin: () => false }, { allowOverride: true });
     const whitelist = new WhitelistPlugin({ name: 'whitelist', version: 'test', description: 'test' });
     whitelist.loadConfig(
       { api: {} as never, events: {} as never },
@@ -214,6 +215,7 @@ describe('Whitelist functional: whitelist group can trigger proactive, messageTr
     lifecycle.registerSystem(createSpySystem('database-persistence', dbSpy));
     lifecycle.registerSystem(createSpySystem('rag-persistence', ragSpy));
 
+    getContainer().registerInstance(DITokens.PERMISSION_CHECKER, { isAdmin: () => false }, { allowOverride: true });
     const whitelist = new WhitelistPlugin({ name: 'whitelist', version: 'test', description: 'test' });
     whitelist.loadConfig(
       { api: {} as never, events: {} as never },

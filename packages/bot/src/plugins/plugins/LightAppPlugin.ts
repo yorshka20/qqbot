@@ -3,7 +3,7 @@
 
 import { logger } from '@qqbot/shared';
 import { MessageAPI } from '@/api/methods/MessageAPI';
-import { isNoReplyPath } from '@/context/HookContextHelpers';
+import { isAdminOutsideWhitelist, isNoReplyPath } from '@/context/HookContextHelpers';
 import type { Config } from '@/core/config';
 import { getContainer } from '@/core/DIContainer';
 import { DITokens } from '@/core/DITokens';
@@ -104,7 +104,7 @@ export class LightAppPlugin extends PluginBase {
       return true;
     }
     // Whitelist is highest constraint: never respond in non-whitelist groups
-    if (isNoReplyPath(context)) {
+    if (isNoReplyPath(context) || isAdminOutsideWhitelist(context)) {
       return true;
     }
     const message = context.message;

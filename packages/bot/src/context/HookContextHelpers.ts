@@ -244,3 +244,12 @@ export function hasWhitelistCapability(context: HookContext, capability: string)
   }
   return caps.includes(capability);
 }
+
+/**
+ * True when the group is not whitelisted and the message is only let through because a bot admin sent it.
+ * The bot may answer when called, but must not act on its own there.
+ */
+export function isAdminOutsideWhitelist(context: HookContext): boolean {
+  const caps = context.metadata.get('whitelistGroupCapabilities');
+  return !!caps && caps.length > 0 && !context.metadata.get('whitelistGroup');
+}
