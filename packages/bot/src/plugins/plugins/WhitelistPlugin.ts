@@ -1,5 +1,9 @@
 import { logger } from '@qqbot/shared';
+import { getContainer } from '@/core/DIContainer';
+import { DITokens } from '@/core/DITokens';
 import type { HookContext, HookResult } from '@/hooks/types';
+import { MessageUtils } from '@/message/MessageUtils';
+import type { PermissionChecker } from '@/permission/types';
 import { Hook, RegisterPlugin } from '../decorators';
 import { PluginBase } from '../PluginBase';
 
@@ -146,9 +150,24 @@ export class WhitelistPlugin extends PluginBase {
   }
 
   /**
+   * A bot admin (or the owner) may address the bot in any group by @-ing it. Only that message is let
+   * through: the group stays non-whitelisted, so nothing else in it triggers the bot.
+   */
+  private isAdminAtBot(context: HookContext): boolean {
+    const { message } = context;
+    if (!MessageUtils.isAtBot(message, context.metadata.get('botSelfId'))) {
+      return false;
+    }
+    return getContainer()
+      .resolve<PermissionChecker>(DITokens.PERMISSION_CHECKER)
+      .isAdmin(message.userId, message.protocol);
+  }
+
+  /**
    * Run earliest in RECEIVE only. Sets whitelistDenied / postProcessOnly / whitelistUser / whitelistGroup.
    * Bot or private not in whitelist: postProcessOnly (Lifecycle skips to COMPLETE after RECEIVE).
-   * Group not in whitelist: whitelistDenied only (PREPROCESS runs, then Lifecycle skips to COMPLETE).
+   * Group not in whitelist: whitelistDenied only (PREPROCESS runs, then Lifecycle skips to COMPLETE),
+   * except a bot admin's @bot message, which gets no flag at all. A deny already set by BlacklistPlugin stays.
    * Group/private in whitelist: whitelistGroup or whitelistUser (no deny flags).
    */
   @Hook({
@@ -180,6 +199,12 @@ export class WhitelistPlugin extends PluginBase {
 
     // Group: set whitelistDenied only when not effectively in whitelist (config or dynamic allow, and not dynamic deny).
     if (!groupId || !this.isGroupEffectivelyAllowed(groupId)) {
+      if (this.isAdminAtBot(context)) {
+        logger.info(
+          `[WhitelistPlugin] Admin @bot in non-whitelisted group | messageId=${messageId} | userId=${userId} | groupId=${groupId}`,
+        );
+        return true;
+      }
       context.metadata.set('whitelistDenied', true);
       logger.info(`[WhitelistPlugin] Group not in whitelist | messageId=${messageId} | groupId=${groupId}`);
       return true;
