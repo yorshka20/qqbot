@@ -6,7 +6,7 @@ import { basename, extname } from 'node:path';
 import { writeFileUnderDirectory } from '../fs/writeFileUnderDirectory';
 import { logger } from '../logger';
 import { resolveFromRepoRoot } from '../repoRoot';
-import { HttpClient } from './HttpClient';
+import { HttpClient, ResponseTooLargeError } from './HttpClient';
 
 export interface ResourceDownloadOptions {
   /**
@@ -182,14 +182,7 @@ export class ResourceDownloader {
       if (resource.startsWith('http://') || resource.startsWith('https://')) {
         logger.debug(`[ResourceDownloader] Downloading resource from URL: ${resource}`);
         const httpClient = ResourceDownloader.getHttpClient(timeout);
-        const arrayBuffer = await httpClient.get<ArrayBuffer>(resource);
-
-        // Check file size if maxSize is set
-        if (maxSize > 0 && arrayBuffer.byteLength > maxSize) {
-          throw new Error(
-            `Resource size (${arrayBuffer.byteLength} bytes) exceeds maximum allowed size (${maxSize} bytes)`,
-          );
-        }
+        const arrayBuffer = await httpClient.get<ArrayBuffer>(resource, { timeout, maxBytes: maxSize });
 
         // Save to local file if savePath is provided
         if (savePath) {
@@ -229,6 +222,10 @@ export class ResourceDownloader {
         );
       }
     } catch (error) {
+      // An expected refusal the caller can tell apart, not a failure to report here.
+      if (error instanceof ResponseTooLargeError) {
+        throw error;
+      }
       const err = error instanceof Error ? error : new Error(String(error));
       logger.error(`[ResourceDownloader] Failed to download/convert resource: ${err.message}`);
       throw new Error(`Failed to download resource: ${err.message}`);

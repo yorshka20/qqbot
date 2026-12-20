@@ -43,6 +43,12 @@ export interface RequestOptions {
   timeout?: number;
   signal?: AbortSignal;
   retries?: number;
+  /**
+   * Return a successful response as raw bytes whatever its content type, failing
+   * with `ResponseTooLargeError` as soon as the body is known to exceed this many
+   * bytes. 0 means no limit.
+   */
+  maxBytes?: number;
 }
 
 export class HttpClientError extends Error {
@@ -54,6 +60,13 @@ export class HttpClientError extends Error {
   ) {
     super(message);
     this.name = 'HttpClientError';
+  }
+}
+
+export class ResponseTooLargeError extends HttpClientError {
+  constructor(public readonly maxBytes: number) {
+    super(`Response exceeds maximum allowed size (${maxBytes} bytes)`);
+    this.name = 'ResponseTooLargeError';
   }
 }
 
@@ -127,7 +140,10 @@ export class HttpClient {
         });
 
         // Parse response — timeout is still active during body reading
-        const data = await this.parseResponse<T>(response);
+        const data =
+          options.maxBytes !== undefined && response.ok
+            ? ((await this.readBytes(response, options.maxBytes)) as T)
+            : await this.parseResponse<T>(response);
 
         // Clear timeout only after body is fully read
         clearTimer();
@@ -147,6 +163,10 @@ export class HttpClient {
           : error instanceof Error
             ? error
             : new Error(String(error));
+
+        if (error instanceof ResponseTooLargeError) {
+          throw error;
+        }
 
         // Don't retry on client errors (4xx)
         if (error instanceof HttpClientError && error.status && error.status >= 400 && error.status < 500) {
@@ -344,6 +364,34 @@ export class HttpClient {
       // pooling behaviour untouched.
       ...(this.keepAlive ? {} : { keepalive: false }),
     });
+  }
+
+  private async readBytes(response: Response, maxBytes: number): Promise<ArrayBuffer> {
+    if (maxBytes <= 0 || !response.body) {
+      return response.arrayBuffer();
+    }
+
+    const tooLarge = async () => {
+      await response.body?.cancel();
+      return new ResponseTooLargeError(maxBytes);
+    };
+    if (Number(response.headers.get('content-length')) > maxBytes) {
+      throw await tooLarge();
+    }
+
+    // Content-Length may be absent or describe the compressed body, so count what arrives.
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    const reader = response.body.getReader();
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      received += read.value.byteLength;
+      if (received > maxBytes) {
+        await reader.cancel();
+        throw new ResponseTooLargeError(maxBytes);
+      }
+      chunks.push(read.value);
+    }
+    return new Blob(chunks).arrayBuffer();
   }
 
   /**

@@ -2,7 +2,7 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { logger, ResourceDownloader, resolveFromRepoRoot } from '@qqbot/shared';
+import { logger, ResourceDownloader, ResponseTooLargeError, resolveFromRepoRoot } from '@qqbot/shared';
 import { MessageAPI } from '@/api/methods/MessageAPI';
 import { getContainer } from '@/core/DIContainer';
 import { DITokens } from '@/core/DITokens';
@@ -17,6 +17,8 @@ import { PluginBase } from '../PluginBase';
 
 /** Output directory root; files are saved under output/downloads/{groupid} */
 const DOWNLOAD_ROOT = 'output/downloads';
+/** Larger resources are not saved */
+const MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024;
 
 export interface GroupDownloadPluginConfig {
   /**
@@ -265,9 +267,13 @@ export class GroupDownloadPlugin extends PluginBase {
         savePath: saveDir,
         filename,
         timeout: 60000,
-        maxSize: 0,
+        maxSize: MAX_DOWNLOAD_BYTES,
       });
     } catch (err) {
+      if (err instanceof ResponseTooLargeError) {
+        logger.info(`[GroupDownloadPlugin] Skipped ${kind} over ${err.maxBytes} bytes | filename=${filename}`);
+        return;
+      }
       logger.warn(
         `[GroupDownloadPlugin] Failed to download ${kind} | url=${url.slice(0, 60)}... | error=${err instanceof Error ? err.message : String(err)}`,
       );
