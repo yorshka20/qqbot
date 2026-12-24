@@ -11,6 +11,7 @@ import {
   needsPlannerTicket,
   orderRunsAsTree,
   parseFiles,
+  recordKey,
   resolveTemplate,
   parseRunView,
   plannerTicketDraft,
@@ -472,5 +473,24 @@ describe('resolveTemplate', () => {
   test('no choice and no default is no template', () => {
     expect(resolveTemplate({ project: 'other' }, templates)).toBeUndefined();
     expect(resolveTemplate({ project: 'demo' }, null)).toBeUndefined();
+  });
+});
+
+describe('recordKey', () => {
+  const row = (id: string, extra: Partial<ClusterTask> = {}): ClusterTask =>
+    ({ id, jobId: 'j', project: 'p', description: id, status: 'running', source: 'planner', createdAt: '', ...extra }) as ClusterTask;
+  const usage = (turns: number) => ({ contextTokens: 1, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, turns });
+
+  test('stays put while only token usage moves, so the record is not read again', () => {
+    expect(recordKey('a', [row('a', { usage: usage(1) })])).toBe(recordKey('a', [row('a', { usage: usage(9) })]));
+  });
+
+  test('moves when the task or one of its children changes, and ignores other tasks', () => {
+    const base = [row('a'), row('c1', { parentTaskId: 'a' }), row('other')];
+    const key = recordKey('a', base);
+    expect(recordKey('a', [row('a', { status: 'completed' }), base[1], base[2]])).not.toBe(key);
+    expect(recordKey('a', [base[0], row('c1', { parentTaskId: 'a', status: 'completed' }), base[2]])).not.toBe(key);
+    expect(recordKey('a', [...base, row('c2', { parentTaskId: 'a' })])).not.toBe(key);
+    expect(recordKey('a', [base[0], base[1], row('other', { status: 'failed' })])).toBe(key);
   });
 });

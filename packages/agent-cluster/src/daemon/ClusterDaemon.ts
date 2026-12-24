@@ -5,6 +5,7 @@ import type { ClusterDaemonHealthResponse } from '@qqbot/api-types';
 import { logger } from '@qqbot/shared';
 import { withBearerToken } from '../api/bearerAuth';
 import { ClusterApi } from '../api/clusterApi';
+import { withEntityTags } from '../api/entityTag';
 import { healthRoute } from '../api/healthRoute';
 import { staticUiRoute } from '../api/staticUiRoute';
 import { TicketApi } from '../api/ticketApi';
@@ -80,8 +81,8 @@ export class ClusterDaemon {
   private mountRoutes(cluster: ClusterManager): void {
     const hub = cluster.getHub();
     const { token } = this.config.auth;
-    hub.registerRoute(withBearerToken(token, new ClusterApi(cluster, this.projectRegistry)));
-    hub.registerRoute(withBearerToken(token, new TicketApi(this.config.tickets.dir)));
+    hub.registerRoute(withEntityTags(withBearerToken(token, new ClusterApi(cluster, this.projectRegistry))));
+    hub.registerRoute(withEntityTags(withBearerToken(token, new TicketApi(this.config.tickets.dir))));
     hub.registerRoute(
       withBearerToken(
         token,

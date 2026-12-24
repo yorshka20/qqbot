@@ -1001,6 +1001,10 @@ GET  /api/cluster/help             → 待处理的 help request 列表
 控制台每次刷新都读这些列表，完整记录只在打开某个 task 时读 `/tasks/:id`。worker 的 stdout 只在日志文件里，
 不在 `metadata` 里另存解析副本。
 
+`/api/cluster/*` 和 `/api/tickets/*` 的 JSON GET 带 `ETag`（响应体的哈希）和 `Cache-Control: private, no-cache`
+（`api/entityTag.ts`，在 `ClusterDaemon.mountRoutes` 里套在每个路由外面）：浏览器留着响应体，每次读都带 `If-None-Match`
+重新验证，没变就是没有响应体的 304。控制台每个集群事件都重读一遍列表，大多数列表（worker、历史、提问、锁）两次之间不变。
+
 ```
 POST /api/cluster/jobs             → 创建 job（手动提交）
 POST /api/cluster/pause            → 暂停调度

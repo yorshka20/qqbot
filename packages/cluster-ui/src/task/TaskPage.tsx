@@ -124,7 +124,7 @@ function TaskView({ taskId, workerId }: { taskId: string; workerId: string | nul
   const isMobile = useIsMobile();
   const now = useNow();
   const { runs, loaded, templates, workerExits, refresh, reloadJob } = useCluster();
-  const { task: detail, events, failed: loadFailed } = useTaskDetail(currentId);
+  const { task: record, events, failed: loadFailed } = useTaskDetail(currentId);
   const heldOutput = useTaskConversation(currentId).output;
   const liveOutput = useMemo(() => outputTail(heldOutput), [heldOutput]);
   const pinned = usePinned().has(taskId);
@@ -135,7 +135,8 @@ function TaskView({ taskId, workerId }: { taskId: string; workerId: string | nul
   const [error, setError] = useState<string | null>(null);
 
   const run: Run | undefined = runs.find((candidate) => candidate.task.id === currentId);
-  const task: ClusterTaskSummary | null = detail ?? (run ? run.task : null);
+  const detail = useMemo(() => (record && run ? { ...record, usage: run.task.usage } : record), [record, run]);
+  const task: ClusterTaskSummary | null = run ? run.task : detail;
   const overlay = parseOverlay(location.search);
 
   const urlTab = new URLSearchParams(location.search).get('tab');

@@ -380,3 +380,17 @@ export function messageAvailability(task: Pick<ClusterTask, 'status' | 'resumabl
       return { enabled: false, hint: '运行已结束，且无法续跑：重新提交。' };
   }
 }
+
+/**
+ * What the whole record of `taskId` can differ by between two refreshes, as the lists see it: its
+ * own row and its children's. `usage` is left out: it moves on every turn of a running worker, and
+ * the views read it from the row.
+ */
+export function recordKey(taskId: string, rows: ClusterTaskSummary[]): string {
+  return JSON.stringify(
+    rows
+      .filter((row) => row.id === taskId || row.parentTaskId === taskId)
+      .map(({ usage: _usage, ...row }) => row)
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  );
+}

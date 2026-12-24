@@ -1,7 +1,8 @@
 import type { ClusterEventEntry, ClusterTaskDetail } from '@qqbot/api-types';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getClusterTask } from '../api';
 import { useCluster } from '../app/ClusterData';
+import { recordKey } from '../lib/runs';
 import { taskStore, useTaskConversation } from './taskConversations';
 
 export interface TaskDetailData {
@@ -12,19 +13,31 @@ export interface TaskDetailData {
 }
 
 /**
- * Follows the shared refresh, so the timeline moves on the same SSE events as the lists. The lists
- * carry only a summary of each task; its whole record is read here, for the task on screen, and
- * kept in the task store with its events, of which only the new ones are read.
+ * Events follow the shared refresh, and only the new ones are read. The lists carry only a summary
+ * of each task; its whole record is read here, for the task on screen, when its rows change, and
+ * kept in the task store with its conversation.
  */
 export function useTaskDetail(taskId: string): TaskDetailData {
-  const { version } = useCluster();
+  const { runs, version } = useCluster();
   const conversation = useTaskConversation(taskId);
   const [failed, setFailed] = useState<string | null>(null);
+  const key = useMemo(
+    () =>
+      recordKey(
+        taskId,
+        runs.map((run) => run.task),
+      ),
+    [taskId, runs],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the re-read trigger
   useEffect(() => {
-    let cancelled = false;
     void taskStore.sync(taskId).catch(() => {});
+  }, [taskId, version]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` is the re-read trigger
+  useEffect(() => {
+    let cancelled = false;
     getClusterTask(taskId).then(
       (task) => {
         if (!cancelled) {
@@ -41,7 +54,7 @@ export function useTaskDetail(taskId: string): TaskDetailData {
     return () => {
       cancelled = true;
     };
-  }, [taskId, version]);
+  }, [taskId, key]);
 
   return { task: conversation.detail ?? null, events: conversation.events, failed: failed === taskId };
 }

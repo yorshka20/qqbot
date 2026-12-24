@@ -1,4 +1,4 @@
-import type { ClusterTask, ClusterTaskChild } from '@qqbot/api-types';
+import type { ClusterTask, ClusterTaskChild, ClusterTaskSummary } from '@qqbot/api-types';
 import { Background, Controls, type Edge, ReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useMemo } from 'react';
@@ -10,10 +10,17 @@ import { type TaskFlowNode, TaskNode } from './TaskNode';
 
 const nodeTypes = { task: TaskNode };
 
-/** Tasks the graph may draw from: the loaded runs, the open task and its children, deduplicated by id. */
-function mergeTasks(runTasks: ClusterTask[], detail: ClusterTask, children: ClusterTask[]): ClusterTask[] {
-  const byId = new Map<string, ClusterTask>();
-  for (const task of [...runTasks, detail, ...children]) {
+/**
+ * Tasks the graph may draw from: the open task and its children, then the loaded runs, deduplicated
+ * by id. A run is read on every refresh and the open task only when it changes, so a run wins.
+ */
+function mergeTasks(
+  runTasks: ClusterTaskSummary[],
+  detail: ClusterTask,
+  children: ClusterTask[],
+): ClusterTaskSummary[] {
+  const byId = new Map<string, ClusterTaskSummary>();
+  for (const task of [detail, ...children, ...runTasks]) {
     byId.set(task.id, task);
   }
   return [...byId.values()];
