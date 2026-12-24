@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, test } from 'bun:test';
-import type { ClusterEventEntry, ClusterTaskOutputResponse } from '@qqbot/api-types';
+import type { ClusterEventEntry, ClusterTaskDetail, ClusterTaskOutputResponse } from '@qqbot/api-types';
 import { createTaskStore, openTaskCacheDatabase, type TaskReader } from './taskStore';
 
 function event(seq: number): ClusterEventEntry {
@@ -77,6 +77,22 @@ describe('createTaskStore', () => {
     expect(daemon.reads).toEqual(['events>1', 'output 3']);
     expect(reopened.get('task-a').output).toBe('abcd');
     expect(reopened.get('task-a').events.map((e) => e.seq)).toEqual([2, 1]);
+  });
+
+  test('the task record is kept with the conversation and shown again on the next page view', async () => {
+    const daemon = fakeDaemon();
+    daemon.state.log = 'abc';
+    const database = freshDatabase();
+    const store = createTaskStore(daemon.reader, database);
+    await store.sync('task-a');
+    const detail = { id: 'task-a', status: 'completed', output: 'final message' } as ClusterTaskDetail;
+    await store.setDetail('task-a', detail);
+    expect(store.get('task-a').detail).toEqual(detail);
+
+    const reopened = createTaskStore(daemon.reader, database);
+    await reopened.sync('task-a');
+    expect(reopened.get('task-a').detail).toEqual(detail);
+    expect(reopened.get('task-a').output).toBe('abc');
   });
 
   test('the whole-log view fills in the start the tail read left out', async () => {

@@ -24,6 +24,7 @@ import type {
   ClusterTaskCancelledResponse,
   ClusterTaskDetail,
   ClusterTaskOutputResponse,
+  ClusterTaskSummary,
   ClusterTemplatesResponse,
   ClusterWorkerHistoryResponse,
   ClusterWorkerKilledResponse,
@@ -645,13 +646,35 @@ export async function getClusterTemplates(): Promise<ClusterTemplatesResponse> {
  * Fetch a single job along with its tasks. Used by the WebUI to expand a
  * job row and show its task breakdown (status / output / error).
  */
-export async function getClusterJob(jobId: string): Promise<ClusterJobWithDetail> {
+/**
+ * The daemon lists a job's tasks without their stdout; the end of a running task's log is read
+ * alongside, for the live tail the job row shows.
+ */
+export async function getClusterJob(
+  jobId: string,
+): Promise<Omit<ClusterJobWithDetail, 'tasks'> & { tasks: ClusterTask[] }> {
   const res = await fetch(`${clusterApiBase()}/jobs/${encodeURIComponent(jobId)}`);
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(err.error ?? `Get cluster job failed: ${res.status}`);
   }
-  return res.json() as Promise<ClusterJobWithDetail>;
+  const job = (await res.json()) as ClusterJobWithDetail;
+  return { ...job, tasks: await Promise.all(job.tasks.map((task) => withStdoutTail(task))) };
+}
+
+/** A running task with the end of its stdout log filled in; any other task as it is. */
+async function withStdoutTail<T extends ClusterTaskSummary>(
+  task: T,
+): Promise<T & Pick<ClusterTask, 'output' | 'outputBytes' | 'outputTruncated'>> {
+  if (task.status !== 'running') {
+    return task;
+  }
+  const out = await fetch(`${clusterApiBase()}/tasks/${encodeURIComponent(task.id)}/output`);
+  if (!out.ok) {
+    return task;
+  }
+  const { output, from, size } = (await out.json()) as ClusterTaskOutputResponse;
+  return { ...task, output, outputBytes: size, outputTruncated: from > 0 };
 }
 
 export async function listClusterTasks(): Promise<ClusterTask[]> {
@@ -671,16 +694,7 @@ export async function getClusterTask(taskId: string): Promise<ClusterTaskDetail>
     const err = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(err.error ?? `Get cluster task failed: ${res.status}`);
   }
-  const task = (await res.json()) as ClusterTaskDetail;
-  if (task.status !== 'running') {
-    return task;
-  }
-  const out = await fetch(`${clusterApiBase()}/tasks/${encodeURIComponent(taskId)}/output`);
-  if (!out.ok) {
-    return task;
-  }
-  const { output, from, size } = (await out.json()) as ClusterTaskOutputResponse;
-  return { ...task, output, outputBytes: size, outputTruncated: from > 0 };
+  return withStdoutTail((await res.json()) as ClusterTaskDetail);
 }
 
 export async function listClusterEvents(opts?: {

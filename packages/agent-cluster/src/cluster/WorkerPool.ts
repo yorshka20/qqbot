@@ -930,12 +930,9 @@ export class WorkerPool {
       }
       const backend = this.backends.get(this.config.workerTemplates[worker.templateName]?.type || 'claude-cli');
       let finalMessage = rawOutput;
-      let rawEvents: unknown;
       if (backend?.parseOutput) {
         try {
-          const parsed = backend.parseOutput(rawOutput);
-          finalMessage = parsed.finalMessage;
-          rawEvents = parsed.rawEvents;
+          finalMessage = backend.parseOutput(rawOutput).finalMessage;
         } catch (err) {
           logger.warn(
             `[WorkerPool] parseOutput threw for worker ${worker.id} (backend=${backend.name}); falling back to raw stdout:`,
@@ -974,13 +971,6 @@ export class WorkerPool {
         }
         if (task.status !== 'waiting') {
           task.completedAt = new Date().toISOString();
-        }
-      }
-      if (rawEvents !== undefined) {
-        try {
-          task.metadata = JSON.stringify({ rawEvents });
-        } catch {
-          // Non-serializable events — drop silently, finalMessage is what matters.
         }
       }
     }

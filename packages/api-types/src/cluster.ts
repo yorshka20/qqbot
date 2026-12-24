@@ -113,6 +113,7 @@ export interface ClusterWorkerRegistration {
   syncCursor: number;
   /** Epoch ms of the last report of any status. */
   lastHubReportAt?: number;
+  /** The latest report's summary, cut to its first 280 characters; the whole one is on the task's events. */
   lastReportSummary?: string;
   lastReportNextSteps?: string;
   lastReportStatus?: ClusterReportStatus;
@@ -223,9 +224,9 @@ export interface ClusterTask {
   fork?: ClusterTaskAction;
   /** The task whose session this one was forked from. */
   forkedFrom?: string;
-  /** Length of the whole stdout buffer; set only by the job-detail route. */
+  /** Size of the stdout file `output` was read from, when a client filled it in from `/tasks/:id/output`. */
   outputBytes?: number;
-  /** True when `output` is a tail slice rather than the whole buffer. */
+  /** True when that `output` is the end of the file rather than all of it. */
   outputTruncated?: boolean;
 }
 
@@ -262,7 +263,17 @@ export interface ClusterTaskSubscribedEvent {
 }
 
 /** A child a planner spawned, with the sibling tasks its plan required to land first. */
-export interface ClusterTaskChild extends ClusterTask {
+/**
+ * A task as a list carries it: `/tasks`, a job's `tasks`, a task's `children`. Its long text is cut
+ * to what a row shows (`description` to its first 1 000 characters, `diffSummary` to its first line),
+ * and stdout and the changed files are left out. `/tasks/:id` has the whole record.
+ */
+export type ClusterTaskSummary = Omit<
+  ClusterTask,
+  'output' | 'filesModified' | 'metadata' | 'outputBytes' | 'outputTruncated'
+>;
+
+export interface ClusterTaskChild extends ClusterTaskSummary {
   /** The plan's `depends_on`; empty when the child waited for no sibling. */
   dependsOn: string[];
 }
@@ -313,7 +324,7 @@ export type ClusterEventListResponse = ClusterEventEntry[];
 
 /** `GET /api/cluster/jobs/:id` */
 export interface ClusterJobWithTasks extends ClusterJob {
-  tasks: ClusterTask[];
+  tasks: ClusterTaskSummary[];
 }
 
 export interface ClusterJobWithDetail extends ClusterJobWithTasks {

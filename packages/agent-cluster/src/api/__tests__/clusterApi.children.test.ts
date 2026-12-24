@@ -131,3 +131,34 @@ describe('GET /api/cluster/tasks/:id/output?from=&to=', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 });
+
+describe('GET /api/cluster/tasks', () => {
+  test('lists summaries: no stdout, report files or metadata, and a clipped description and diff summary', async () => {
+    const task = {
+      ...childTask('task-c'),
+      description: 'd'.repeat(5000),
+      diffSummary: '3 files changed\n+ a long diff body',
+      output: 'final message',
+      filesModified: ['src/a.ts'],
+      metadata: '{"rawEvents":[]}',
+    };
+    const cluster = {
+      isStarted: () => true,
+      getScheduler: () => ({
+        getActiveTasks: () => [task],
+        routeMessage: () => ({ kind: 'refused', reason: 'stub' }),
+        retryBlocker: () => 'stub',
+        forkBlocker: () => null,
+      }),
+    };
+    const api = new ClusterApi(cluster as unknown as ClusterManager, {} as ProjectRegistry);
+    const response = await api.handle('/api/cluster/tasks', new Request('http://hub/api/cluster/tasks'));
+    const [row] = (await response?.json()) as Record<string, unknown>[];
+    expect(row.id).toBe('task-c');
+    expect(row.output).toBeUndefined();
+    expect(row.filesModified).toBeUndefined();
+    expect(row.metadata).toBeUndefined();
+    expect(row.description).toBe(`${'d'.repeat(1000)}…`);
+    expect(row.diffSummary).toBe('3 files changed');
+  });
+});

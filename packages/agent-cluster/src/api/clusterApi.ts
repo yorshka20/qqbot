@@ -70,6 +70,7 @@ import type {
   ClusterTaskOutputResponse,
   ClusterTaskRetriedResponse,
   ClusterTaskSubscriptions,
+  ClusterTaskSummary,
   ClusterTemplatesResponse,
   ClusterWorkerHistoryResponse,
   ClusterWorkerKilledResponse,
@@ -91,6 +92,8 @@ import { readLogSlice } from './logSlice';
 const API_PREFIX = '/api/cluster';
 
 const SSE_KEEPALIVE_MS = 30_000;
+const LISTED_DESCRIPTION_CHARS = 1000;
+const LISTED_WORKER_TEXT_CHARS = 280;
 
 export class ClusterApi implements HubRoute {
   readonly prefix = API_PREFIX;
@@ -118,13 +121,13 @@ export class ClusterApi implements HubRoute {
       if (task) {
         resolvedTaskId = task.id;
         boundJobId = task.jobId;
-        const desc = task.description || '';
-        boundTaskSummary = desc.length > 280 ? `${desc.slice(0, 280)}…` : desc;
+        boundTaskSummary = clip(task.description || '', LISTED_WORKER_TEXT_CHARS);
         const job = sched.resolveJob(task.jobId);
         boundTicketId = job?.ticketId;
       }
       return {
         ...w,
+        lastReportSummary: w.lastReportSummary && clip(w.lastReportSummary, LISTED_WORKER_TEXT_CHARS),
         spawnedAt: w.stats.registeredAt,
         boundJobId,
         boundTicketId,
@@ -134,12 +137,6 @@ export class ClusterApi implements HubRoute {
     });
   }
 
-  /**
-   * Cap a task's `output` / `description` for the `/jobs/:id` list response.
-   * The WebUI polls that route every 2s while a job row is expanded, so an
-   * unbounded worker stdout would be re-sent in full on every tick; `GET
-   * /tasks/:id` returns the full record, a running task's stdout aside.
-   */
   /** What a person can do with the task now: wake its session with a message, retry it, fork it. */
   private withActions(live: ClusterManager, task: TaskRecord): ClusterTask {
     const scheduler = live.getScheduler();
@@ -171,22 +168,28 @@ export class ClusterApi implements HubRoute {
     const announced = live.getHub().eventLog.query({ taskId: child.id, type: 'task_subscribed', limit: 1 })[0];
     const fromEvent = (announced?.data.subscriptions as ClusterTaskSubscriptions | undefined)?.dependsOn;
     return {
-      ...this.withActions(live, child),
+      ...this.summarize(this.withActions(live, child)),
       dependsOn: fromEvent ?? live.getHub().subscriptions.of(child.id).dependsOn,
     };
   }
 
-  private capTaskForList(t: ClusterTask): ClusterTask {
-    const OUT_CAP = 16384;
-    const DESC_CAP = 2000;
-    const full = t.output ?? '';
+  /**
+   * A task as a list row carries it. The console reads every listed job's tasks on each refresh,
+   * so the full descriptions, reports and stdout of all of them would be resent every time.
+   */
+  private summarize(task: ClusterTask): ClusterTaskSummary {
+    const {
+      output: _output,
+      filesModified: _files,
+      metadata: _metadata,
+      outputBytes: _bytes,
+      outputTruncated: _cut,
+      ...row
+    } = task;
     return {
-      ...t,
-      description:
-        t.description && t.description.length > DESC_CAP ? `${t.description.slice(0, DESC_CAP)}…` : t.description,
-      output: full.length > OUT_CAP ? full.slice(-OUT_CAP) : t.output || undefined,
-      outputBytes: full.length || undefined,
-      outputTruncated: full.length > OUT_CAP || undefined,
+      ...row,
+      description: clip(task.description, LISTED_DESCRIPTION_CHARS),
+      diffSummary: task.diffSummary?.split('\n', 1)[0],
     };
   }
 
@@ -297,11 +300,11 @@ export class ClusterApi implements HubRoute {
       }
 
       case '/tasks':
-        return jsonResponse<ClusterTask[]>(
+        return jsonResponse<ClusterTaskSummary[]>(
           live
             .getScheduler()
             .getActiveTasks()
-            .map((t) => this.withoutLiveStdout(this.withActions(live, t))),
+            .map((t) => this.summarize(this.withActions(live, t))),
         );
 
       case '/events': {
@@ -363,7 +366,7 @@ export class ClusterApi implements HubRoute {
           const tasks = live
             .getScheduler()
             .getJobTasks(jobMatch[1])
-            .map((t) => this.capTaskForList(this.withActions(live, t)));
+            .map((t) => this.summarize(this.withActions(live, t)));
           const workers = live.getHub().workerRegistry.getWorkersByJobId(jobMatch[1]);
           return jsonResponse<ClusterJobWithDetail>({
             ...job,
@@ -706,6 +709,10 @@ export class ClusterApi implements HubRoute {
       },
     });
   }
+}
+
+function clip(text: string, chars: number): string {
+  return text.length > chars ? `${text.slice(0, chars)}…` : text;
 }
 
 /** A `from` / `to` query parameter; unset or not a number means the parameter was not given. */

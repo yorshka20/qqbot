@@ -12,7 +12,7 @@ import { logger } from '@qqbot/shared';
  * falls back to the raw string verbatim. Never throws — parser failures are
  * logged and degrade to raw.
  */
-export function parseDshJsonStream(raw: string): { finalMessage: string; rawEvents?: unknown[] } {
+export function parseDshJsonStream(raw: string): { finalMessage: string } {
   const trimmed = raw.trim();
   if (!trimmed) return { finalMessage: '' };
 
@@ -23,7 +23,7 @@ export function parseDshJsonStream(raw: string): { finalMessage: string; rawEven
     return { finalMessage: raw };
   }
 
-  const events: unknown[] = [];
+  let events = 0;
   let finalText: string | undefined;
   let lastText: string | undefined;
 
@@ -37,7 +37,7 @@ export function parseDshJsonStream(raw: string): { finalMessage: string; rawEven
       // Not JSON — could be a stray diagnostic, ignore.
       continue;
     }
-    events.push(evt);
+    events++;
 
     if (evt.type === 'final' && typeof evt.text === 'string') {
       finalText = evt.text;
@@ -48,10 +48,10 @@ export function parseDshJsonStream(raw: string): { finalMessage: string; rawEven
     }
   }
 
-  if (events.length === 0) {
+  if (events === 0) {
     logger.warn('[dshJsonStream] saw JSON-ish input but parsed 0 events; falling back to raw');
     return { finalMessage: raw };
   }
 
-  return { finalMessage: finalText ?? lastText ?? '', rawEvents: events };
+  return { finalMessage: finalText ?? lastText ?? '' };
 }

@@ -195,7 +195,9 @@ export class HubMCPServer {
           'Report your task state to the hub. status="working": a checkpoint (something changed). ' +
           'status="waiting": nothing to do until something you wait for happens (a child ends, an answer or a ' +
           'message arrives, a subscribed event fires) — report it, then END YOUR TURN; the daemon resumes this ' +
-          'session with what happened. "completed" / "failed" / "blocked" end the task. Locks are released on ' +
+          'session with what happened. "completed" / "failed" / "blocked" end the task. An executor\'s commits are ' +
+          'merged into the integration branch only when it exits "completed"; "waiting" delivers nothing, so report ' +
+          '"completed" once the task\'s work is done and committed. Locks are released on ' +
           'waiting and terminal statuses. When status is "working", nextSteps is REQUIRED.',
         inputSchema: {
           status: z.enum(['working', 'waiting', 'completed', 'failed', 'blocked']).describe('Current task status.'),

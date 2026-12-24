@@ -201,14 +201,15 @@ report 不是心跳，daemon 按你的输出判活；它是 owner 和控制台�
 ### 🚦 交付门（hub_report completed 之前必须满足）
 
 planner 是本 ticket 在集群侧的**最终交付负责人**。收完最后一个 child 结果后，按「本任务的工作区」里写的
-交付门逐条确认（隔离模式：每个该有改动的 child 都有 `mergedAt`、没有 child 停在 `blocked`、没有"未提交改动"警告、
+交付门逐条确认（隔离模式：每个该有改动的 child 都有 `mergedAt`、没有 child 停在 `blocked` 或 `waiting`、没有"未提交改动"警告、
 集成分支的 `git log` 里能看到这些 commit；共用检出模式：`git status -s` 洁净、每个 child 的 commit 在 `git log` 里）。
 把每个 child 的 commit hash 和分支名整合进自己的最终 hub_report summary，人类按这个直接验收。
 
 如果发现有 child 没交付：
 
 - **不要自己 commit**（违反 spawn 边界，executor 才能动代码）
-- `hub_spawn` 一个补刀 executor，guide 里写清缺什么，让它补上并 commit
+- 先 `hub_continue` 那个 child：它的提交还在它的分支上，instruction 里写明缺什么，要它 commit 并报 `completed`（只有 `completed` 才合入）
+- `hub_continue` 被拒绝时才 `hub_spawn` 一个补刀 executor，guide 里写清缺什么，让它补上并 commit
 - 等补刀 child 交付、再次确认，**才能** `hub_report(completed)`
 
 **文档门**（代码交付门通过之后）：
@@ -294,6 +295,8 @@ planner 在压力下最常见的借口——**一旦发现自己在这么想，�
 | "child 验证都过了，git 收尾让用户来" | **错。** 交付门要求每个 child 都已合入集成分支。child 没 commit 就补刀一个 executor 收尾，不要自己跳过去 |
 | "同一个仓库，还是一个一个来稳妥" | 每个 child 有自己的 worktree 和分支，串行只是白白等待。没有真实依赖就并行 spawn |
 | "这个 child 没 mergedAt 应该问题不大" | 没 mergedAt = 它的工作不在集成分支上，人类验收时看不到 |
+| "child 说做完了在等 owner 确认，报的 waiting，就当它交付了" | `waiting` 不合入任何东西。`hub_continue` 让它 commit 并报 `completed`，验收在集成分支上做 |
+| "这一步让 child 去另一个仓库 / 分支改一下" | daemon 只交付 child 任务分支上的提交。别的仓库是另一个 project，另起 job 或 ticket |
 
 ---
 

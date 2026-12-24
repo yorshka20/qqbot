@@ -104,10 +104,7 @@ function PendingRow({
   const tone = item.kind === 'failed' ? 'text-failed' : item.kind === 'ask' ? 'text-attention' : 'text-done';
   const run = item.run;
   const title = item.kind === 'ask' ? (run?.title ?? item.help.question) : item.run.title;
-  const reason =
-    item.kind === 'failed'
-      ? failureReason({ taskError: item.run.task.error, output: item.run.task.output })
-      : undefined;
+  const reason = item.kind === 'failed' ? failureReason({ taskError: item.run.task.error }) : undefined;
 
   return (
     <div

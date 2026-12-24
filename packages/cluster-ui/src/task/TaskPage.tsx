@@ -1,4 +1,4 @@
-import type { ClusterTaskDetail } from '@qqbot/api-types';
+import type { ClusterTaskSummary } from '@qqbot/api-types';
 import {
   ArrowLeft,
   Check,
@@ -135,7 +135,7 @@ function TaskView({ taskId, workerId }: { taskId: string; workerId: string | nul
   const [error, setError] = useState<string | null>(null);
 
   const run: Run | undefined = runs.find((candidate) => candidate.task.id === currentId);
-  const task: ClusterTaskDetail | null = detail ?? (run ? run.task : null);
+  const task: ClusterTaskSummary | null = detail ?? (run ? run.task : null);
   const overlay = parseOverlay(location.search);
 
   const urlTab = new URLSearchParams(location.search).get('tab');
@@ -186,7 +186,7 @@ function TaskView({ taskId, workerId }: { taskId: string; workerId: string | nul
   const parentRun = task.parentTaskId ? runs.find((candidate) => candidate.task.id === task.parentTaskId) : undefined;
   const rootRun = runs.find((candidate) => candidate.task.id === taskId);
   const ticketId = run?.ticketId;
-  const output = liveOutput || task.output || '';
+  const output = liveOutput || detail?.output || '';
   const delivery = deliveryOf(run?.job, task);
   const jobLive = runs.some((candidate) => candidate.task.jobId === task.jobId && isLive(candidate.task));
 
@@ -231,7 +231,12 @@ function TaskView({ taskId, workerId }: { taskId: string; workerId: string | nul
       await refresh();
     });
 
-  const detailPanel = <DetailPanel task={task} live={live} onOpenLog={() => setLogOverlay(true)} />;
+  const reading = <p className="p-6 text-sm text-muted-foreground">正在读取这条运行…</p>;
+  const detailPanel = detail ? (
+    <DetailPanel task={detail} live={live} onOpenLog={() => setLogOverlay(true)} />
+  ) : (
+    reading
+  );
   const DetailIcon = detailOpen && !isMobile ? PanelRightClose : PanelRight;
   const collapsed = isMobile && !headerOpen;
 
@@ -384,24 +389,33 @@ function TaskView({ taskId, workerId }: { taskId: string; workerId: string | nul
           ))}
         </TabsList>
       </Tabs>
-      {tab === 'chat' && (
-        <>
-          <ConversationStream task={task} events={events} rootId={taskId} ticketId={ticketId} now={now} />
-          <MessageComposer task={task} discussing={planning === 'discussing'} />
-        </>
-      )}
+      {tab === 'chat' &&
+        (detail ? (
+          <>
+            <ConversationStream task={detail} events={events} rootId={taskId} ticketId={ticketId} now={now} />
+            <MessageComposer task={detail} discussing={planning === 'discussing'} />
+          </>
+        ) : (
+          reading
+        ))}
       {tab === 'topology' && (
         <div className="min-h-0 flex-1">
           {workerId !== null || parseView(location.search) === 'run' ? (
             <RunFlow taskId={currentId} backTo={taskPath(taskId, 'topology')} />
+          ) : detail ? (
+            <TopologyTab rootId={taskId} currentId={currentId} detail={detail} />
           ) : (
-            <TopologyTab rootId={taskId} currentId={currentId} detail={task} />
+            reading
           )}
         </div>
       )}
       {tab === 'result' && (
         <ScrollArea className="min-h-0 flex-1">
-          <ResultTab task={task} rootId={taskId} ticketId={ticketId} output={output} live={live} />
+          {detail ? (
+            <ResultTab task={detail} rootId={taskId} ticketId={ticketId} output={output} live={live} />
+          ) : (
+            reading
+          )}
         </ScrollArea>
       )}
     </div>

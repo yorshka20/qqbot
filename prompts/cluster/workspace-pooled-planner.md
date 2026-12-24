@@ -15,6 +15,9 @@
   daemon 让它排队到 A 合入后才启动，它一启动就能看到 A 的改动；A 失败时 B 被取消，`hub_wait` 把你叫醒。
 - 并行的 child 改同一个文件时，后合入的那个会以 `blocked` 结束；拆分时让并行的 child 不碰同一批文件。
 - `hub_wait` / `hub_query_task` 返回的 `mergedAt` 有值说明已合入；`completed` 却没有 `mergedAt` 说明它没提交任何东西。
+- **只有 child 以 `completed` 退出时才合入。** child 停在 `waiting`（例如说"做完了，等 owner 看效果"）时它什么都没交付，提交还在它的分支上：
+  能回答就 `hub_answer` / `hub_continue`，让它 commit 并报 `completed`；验收在集成分支上做，不要让 child 扣着提交等验收。
+- child 的改动必须提交在它自己 worktree 的任务分支上。不要在 guide 里让它去别的仓库、别的分支改东西，那些改动 daemon 不交付。
 - 槽位满时 `hub_spawn` 返回 `queued`，有槽位归还时自动启动，你照常 `hub_wait`。
 - 你的 worktree 不装依赖，也**不会**随 child 合入而更新。看 child 的成果用 `git log <集成分支>` /
   `git diff <集成分支>~1 <集成分支>` / `git show <集成分支>:<路径>`，不要切分支。

@@ -2,6 +2,7 @@ import type {
   ClusterHelpRequest,
   ClusterJob,
   ClusterTask,
+  ClusterTaskSummary,
   ClusterTemplatesResponse,
   ClusterWorkerRegistration,
   TicketCreateBody,
@@ -26,7 +27,7 @@ export function parseRunView(value: string | null | undefined): RunView | null {
 }
 
 export interface Run {
-  task: ClusterTask;
+  task: ClusterTaskSummary;
   stage: Stage;
   title: string;
   ticketId?: string;
@@ -40,7 +41,7 @@ export interface Run {
 }
 
 export interface TaskRow {
-  task: ClusterTask;
+  task: ClusterTaskSummary;
   ticketId?: string;
   planning?: PlanningMode;
   job?: ClusterJob;
@@ -102,7 +103,7 @@ export function runBody(description: string): string {
   return body.trimEnd();
 }
 
-function stageSince(task: ClusterTask, stage: Stage, asks: ClusterHelpRequest[]): number {
+function stageSince(task: ClusterTaskSummary, stage: Stage, asks: ClusterHelpRequest[]): number {
   const created = toMs(task.createdAt) ?? 0;
   switch (stage) {
     case 'asking':
@@ -300,7 +301,7 @@ export interface RunTimes {
   durationMs: number | null;
 }
 
-export function runTimes(task: ClusterTask, exitedAt: number | undefined, now: number): RunTimes {
+export function runTimes(task: ClusterTaskSummary, exitedAt: number | undefined, now: number): RunTimes {
   const startedAt = toMs(task.workerStartedAt) ?? toMs(task.startedAt);
   const endedAt = toMs(task.completedAt) ?? exitedAt ?? null;
   const durationMs = startedAt === null ? null : (endedAt ?? now) - startedAt;

@@ -655,17 +655,12 @@ export interface WorkspaceCatchUp {
  *
  * Backends that emit JSONL streaming output (claude `--output-format stream-json`,
  * codex `--json`, gemini `--output-format stream-json`) can implement
- * `parseOutput` to extract just the final assistant message and surface
- * raw events on `task.metadata` for debugging (memory-only; not persisted).
+ * `parseOutput` to extract just the final assistant message. The events themselves stay in the
+ * stdout file: a parsed copy on the task record would be resent with every read of the task.
  */
 export interface ParsedWorkerOutput {
   /** Final user-facing message — held in `task.output` for live WebUI only. */
   finalMessage: string;
-  /**
-   * Optional structured representation of all events for debug/replay.
-   * If present, WorkerPool serializes it into in-memory `task.metadata` only.
-   */
-  rawEvents?: unknown;
 }
 
 /**

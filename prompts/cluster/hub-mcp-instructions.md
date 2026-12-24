@@ -6,7 +6,7 @@
 |------|------|------|
 | `hub_sync` | 拉取自上次 cursor 以来的事件 / 消息 / 指令 | **每完成一个步骤、或每隔几分钟调一次**；被 planner 预订阅了依赖的 child **开始时调一次**，读依赖合入了什么 |
 | `hub_claim` | 修改文件前获取文件锁 | **写操作前必须先 claim**；`granted: false` 表示冲突 |
-| `hub_report` | 汇报状态 | `working` = 有进展的检查点（**必须带** `nextSteps`）；**`waiting` = 没事可做了，报完就结束回合、进程退出**，等的事发生时 daemon 会用同一个 session 唤醒你并把发生了什么交给你；`completed` / `failed` / `blocked` 结束任务。不需要心跳：daemon 按你的输出判活 |
+| `hub_report` | 汇报状态 | `working` = 有进展的检查点（**必须带** `nextSteps`）；**`waiting` = 没事可做了，报完就结束回合、进程退出**，等的事发生时 daemon 会用同一个 session 唤醒你并把发生了什么交给你；`completed` / `failed` / `blocked` 结束任务。**executor 的提交只在 `completed` 时合入集成分支**，`waiting` 不交付任何东西，做完了就报 `completed`。不需要心跳：daemon 按你的输出判活 |
 | `hub_wait` | 只做**几秒到一分钟**的短等：马上就会有结果的子任务、刚问出去的问题、刚订阅的事件 | 要等更久就 `hub_report(waiting)` 结束回合，别占着进程；禁止 `sleep` 或定时轮询 |
 | `hub_subscribe` | 订阅兄弟任务的事件：`tasks`（同 job 的 task id）/ `files`（相对仓库根的路径或 glob）/ `branch: true`（集成分支有新合入） | 只能订阅本 job；已发生的事立即补给你（`caughtUp`），晚订阅不漏；你退出时订阅自动结束 |
 | `hub_unsubscribe` | 取消订阅 | 参数同上，什么都不写就是全部取消 |

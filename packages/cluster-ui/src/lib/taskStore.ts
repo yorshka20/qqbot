@@ -1,4 +1,4 @@
-import type { ClusterEventEntry, ClusterTaskOutputResponse } from '@qqbot/api-types';
+import type { ClusterEventEntry, ClusterTaskDetail, ClusterTaskOutputResponse } from '@qqbot/api-types';
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb';
 import {
   EMPTY_CONVERSATION,
@@ -17,6 +17,8 @@ export type SyncMode = 'tail' | 'full';
 export interface TaskSnapshot extends TaskConversation {
   /** False until the first read from the daemon in this page view has landed. */
   synced: boolean;
+  /** The task's whole record as last read; lists carry only a summary of it. */
+  detail?: ClusterTaskDetail;
 }
 
 export interface TaskReader {
@@ -30,6 +32,7 @@ interface TaskMeta {
   outputFrom: number;
   outputNext: number;
   touchedAt: number;
+  detail?: ClusterTaskDetail;
 }
 
 interface StoredEvent {
@@ -81,13 +84,14 @@ function rangeOf(taskId: string): IDBKeyRange {
   return IDBKeyRange.bound([taskId, Number.NEGATIVE_INFINITY], [taskId, Number.POSITIVE_INFINITY]);
 }
 
-function metaOf(taskId: string, conversation: TaskConversation): TaskMeta {
+function metaOf(taskId: string, conversation: TaskConversation, detail: ClusterTaskDetail | undefined): TaskMeta {
   return {
     taskId,
     eventSeq: conversation.eventSeq,
     outputFrom: conversation.outputFrom,
     outputNext: conversation.outputNext,
     touchedAt: Date.now(),
+    detail,
   };
 }
 
@@ -96,6 +100,8 @@ export interface TaskStore {
   subscribe(taskId: string, listener: () => void): () => void;
   /** Bring the task up to date: only events past its cursor and log bytes past its offset are read. */
   sync(taskId: string, mode?: SyncMode): Promise<void>;
+  /** Keep the task's whole record, read from `/tasks/:id`, so the task opens at once next time. */
+  setDetail(taskId: string, detail: ClusterTaskDetail): Promise<void>;
   /** The worker's stdout reached `bytes`; a task on screen reads the new part. */
   noteOutput(taskId: string, bytes: number): void;
   forget(taskId: string): Promise<void>;
@@ -151,7 +157,7 @@ export function createTaskStore(reader: TaskReader, database: Promise<TaskCacheD
     };
   }
 
-  async function readStored(taskId: string): Promise<TaskConversation | null> {
+  async function readStored(taskId: string): Promise<(TaskConversation & { detail?: ClusterTaskDetail }) | null> {
     const store = await db;
     if (!store) {
       return null;
@@ -165,12 +171,13 @@ export function createTaskStore(reader: TaskReader, database: Promise<TaskCacheD
     if (!meta) {
       return null;
     }
-    const conversation: TaskConversation = {
+    const conversation = {
       events: events.map((stored) => stored.event).reverse(),
       eventSeq: meta.eventSeq,
       output: chunks.map((chunk) => chunk.text).join(''),
       outputFrom: meta.outputFrom,
       outputNext: meta.outputNext,
+      detail: meta.detail,
     };
     if (chunks.length > MAX_CHUNKS) {
       void rewriteOutput(taskId, conversation);
@@ -199,7 +206,10 @@ export function createTaskStore(reader: TaskReader, database: Promise<TaskCacheD
     return load;
   }
 
-  async function rewriteOutput(taskId: string, conversation: TaskConversation): Promise<void> {
+  async function rewriteOutput(
+    taskId: string,
+    conversation: TaskConversation & { detail?: ClusterTaskDetail },
+  ): Promise<void> {
     const store = await db;
     if (!store) {
       return;
@@ -213,7 +223,7 @@ export function createTaskStore(reader: TaskReader, database: Promise<TaskCacheD
       next: conversation.outputNext,
       text: conversation.output,
     });
-    await tx.objectStore('tasks').put(metaOf(taskId, conversation));
+    await tx.objectStore('tasks').put(metaOf(taskId, conversation, get(taskId).detail ?? conversation.detail));
     await tx.done;
   }
 
@@ -230,7 +240,7 @@ export function createTaskStore(reader: TaskReader, database: Promise<TaskCacheD
       return;
     }
     const tx = store.transaction(['tasks', 'events', 'output'], 'readwrite');
-    const writes: Promise<unknown>[] = [tx.objectStore('tasks').put(metaOf(taskId, after))];
+    const writes: Promise<unknown>[] = [tx.objectStore('tasks').put(metaOf(taskId, after, get(taskId).detail))];
     for (const event of events) {
       if (event.seq > before.eventSeq) {
         writes.push(tx.objectStore('events').put({ taskId, seq: event.seq, event }));
@@ -328,6 +338,26 @@ export function createTaskStore(reader: TaskReader, database: Promise<TaskCacheD
     return run;
   }
 
+  async function setDetail(taskId: string, detail: ClusterTaskDetail): Promise<void> {
+    const mine = generation.get(taskId) ?? 0;
+    // Set over an unloaded task, the snapshot would hide what IndexedDB holds from `ensureLoaded`.
+    await ensureLoaded(taskId);
+    if ((generation.get(taskId) ?? 0) !== mine) {
+      return;
+    }
+    set(taskId, { ...get(taskId), detail });
+    const store = await db;
+    if (!store) {
+      return;
+    }
+    const tx = store.transaction('tasks', 'readwrite');
+    const stored = await tx.store.get(taskId);
+    await tx.store.put(
+      stored ? { ...stored, detail, touchedAt: Date.now() } : metaOf(taskId, EMPTY_CONVERSATION, detail),
+    );
+    await tx.done;
+  }
+
   function noteOutput(taskId: string, bytes: number): void {
     if (listeners.get(taskId)?.size && bytes > get(taskId).outputNext) {
       void sync(taskId).catch(() => {});
@@ -374,5 +404,5 @@ export function createTaskStore(reader: TaskReader, database: Promise<TaskCacheD
     }
   }
 
-  return { get, subscribe, sync, noteOutput, forget, prune };
+  return { get, subscribe, sync, setDetail, noteOutput, forget, prune };
 }

@@ -50,11 +50,4 @@ describe('parseDshJsonStream', () => {
   test('JSON-ish input with no parseable event degrades to the raw string', () => {
     expect(parseDshJsonStream('{not json}').finalMessage).toBe('{not json}');
   });
-
-  test('exposes the parsed events alongside the message', () => {
-    const raw = [JSON.stringify({ type: 'status', phase: 'turn_start' }), JSON.stringify({ type: 'final', text: 'ok' })].join(
-      '\n',
-    );
-    expect(parseDshJsonStream(raw).rawEvents).toHaveLength(2);
-  });
 });

@@ -20,6 +20,29 @@
 在哪条分支上、改动怎么交付（daemon 合入还是留在检出里）。**以它为准**，本文下面说"提交"时都指它描述的那条路。
 无论哪种环境：不切分支、不碰别的目录、不 `git push`、改文件前 `hub_claim`。
 
+## 交付：什么才算做完
+
+**代码到了 planner（直接派遣时是 owner）手上才算做完。** 在专属 worktree 里，唯一的交付路径是：
+在 cwd 的任务分支上 **commit → `hub_report(completed)` → 结束回合**。你退出后 daemon 把任务分支合入集成分支，
+planner 收到 `task_merged`、在集成分支上复核，owner 也在那里验收。改动停在你的 worktree 或分支上，
+别人就看不到、没法验收，等于没做。
+
+| 你退出时的状态 | 代码去了哪 |
+|---|---|
+| 已 commit + `completed` | 合入集成分支，planner 收到 `task_merged`，**这是唯一算交付的情况** |
+| 已 commit + `waiting` | 留在你的分支上，**不合入**，planner 和 owner 都看不到 |
+| `failed` / `blocked` | 不合入 |
+| 没 commit | 不在分支上，worktree 重置时丢失 |
+
+- **任务要求的事做完了就报 `completed`**，哪怕你预计还会有反馈。已完成的任务收到 planner 或 owner 的消息会被同一个 session 唤醒，
+  在同一条分支上继续改，再报一次 `completed` 再合入一次。"先等等看有没有意见"只会让代码卡在你的分支上。
+- **"等 owner 看过效果再交"不成立。** 你的 commit 进的是本 job 的集成分支，不是项目主分支；集成分支进主分支由 planner 和 owner 把关，
+  验收本来就在集成分支上做。所以：commit、报 `completed`，在 summary 里写清楚要看什么、怎么看（页面、命令、截图位置）。
+  项目规则说"提交前要人工确认"时，这里的提交就是给人确认用的那一步。
+- **改动必须在 cwd 的任务分支上。** 在别的仓库、别的分支或别的目录里改的东西 daemon 不会交付；guide 真要求这么做时，
+  在 summary 里写明确切位置（仓库路径、分支、commit hash），否则 planner 找不到。
+- 共用检出的环境（「本任务的工作区」说没有集成分支）没有合入这一步：commit 留在检出当前分支上就是交付，其余规则相同。
+
 ## 工作流程
 
 ### 1. 理解任务
@@ -125,6 +148,8 @@ hub_subscribe({
   的修复方案。
 - `blocked` — 无法继续。`summary` 写概况，`detail.blockReason` 写原因。
 
+`waiting` 不是终态，也不是交付：它只表示"没有答案就做不下去"，你的 commit 在这期间不会合入（见「交付：什么才算做完」）。
+
 文件锁不需要手动释放，hub 看到终态自动回收。
 
 ## 修 bug 时的调试流程
@@ -214,6 +239,9 @@ Agent 在压力下会"合理化"跳过步骤。下面是 executor 最常见的�
 | "ticket 里的文档/收尾后面再补" | 后面就是忘。验收里写明的**仓库内**收尾当场做；本机 `.claude-*` 笔记不能代替验收项 |
 | "文档等代码合了再说 / planner 会补" | 受影响的仓库内文档和代码同一个 commit；planner 只看你的 diff 和「文档要点」，补不了你没写的文档。summary 没有「文档要点」= 没交付完 |
 | "kb 我也顺手写了吧" | 有 planner 时 kb 只有 planner 写（两个人同时在 kb 仓库提交会冲突）；只有任务开头写明"没有 planner"，你才写 kb |
+| "做完了，等 owner 看过效果再报 completed，先报 waiting" | **错。** `waiting` 不合入任何东西，owner 在集成分支上根本看不到你的改动，也就没法看效果。commit + `completed`，在 summary 里写清要看什么 |
+| "项目规则说提交前要人工验收，所以先不提交" | 你的提交进的是集成分支，不是主分支，人工验收就是在集成分支上做的。不提交才是让验收没法开始 |
+| "改动在另一个仓库 / 分支上，那边已经提交了" | daemon 只交付 cwd 任务分支上的提交。别处的改动要在 summary 里写明仓库、分支和 commit hash |
 | "代码改完跑过测试就 OK，commit 让用户来" | **错。** 验证门第 5 步明确要求 git add + commit。没提交的改动在你退出后就没了，用户视角看到的是"worker 没交付"，job 自报 completed 是欺骗 |
 | "我不知道用什么 commit message 格式" | 按 ticket 项目最近 git log 的格式照抄；不确定就在 summary 里说明你用的格式让 planner 审。不要因为"格式不知道"就不 commit |
 | "别人的改动我这儿看不到，切个分支看看" | 不要切分支。看别的分支用 `git show <分支>:<路径>` / `git log <分支>`，都不需要离开当前分支 |
@@ -226,7 +254,10 @@ Agent 在压力下会"合理化"跳过步骤。下面是 executor 最常见的�
 
 ## 需要等的时候
 
-能先做的事先做。做完了还在等（`hub_ask` 的答案、兄弟任务合入、owner 的决定）就 **`hub_report({ status: 'waiting', summary: '在等什么' })` 然后结束回合**：
+`waiting` 只用于**没有某个答案或事件就做不下去**的时候：`hub_ask` 的答案、依赖的兄弟任务合入。任务要求的事已经做完时不要报 `waiting`，
+报 `completed`（见「交付：什么才算做完」）：`waiting` 期间你的 commit 不会合入，planner 和 owner 看不到。
+
+能先做的事先做，做到卡住为止，然后 **`hub_report({ status: 'waiting', summary: '在等什么' })` 再结束回合**：
 进程退出、不占名额，等的事发生时 daemon 用同一个 session 唤醒你，并把答案 / 事件交给你（见 hub 工具说明的「被唤醒」）。
 只有"几秒内就会有结果"的情况才用 `hub_wait({ timeoutMs })` 短等。**不要 `sleep`，不要定时重试 `hub_sync`。**
-退出前先提交手头能提交的改动：没提交的内容在 worktree 里保留到你被唤醒，但不算交付。
+退出前先提交手头能提交的改动：worktree 和分支保留到你被唤醒，但这些提交要等你报 `completed` 退出后才合入。

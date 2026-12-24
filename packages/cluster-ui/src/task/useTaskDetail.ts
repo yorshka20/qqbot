@@ -5,19 +5,21 @@ import { useCluster } from '../app/ClusterData';
 import { taskStore, useTaskConversation } from './taskConversations';
 
 export interface TaskDetailData {
+  /** The whole record: what was read last, from this page view or an earlier one, until the read lands. */
   task: ClusterTaskDetail | null;
   events: ClusterEventEntry[];
   failed: boolean;
 }
 
 /**
- * Follows the shared refresh, so the timeline moves on the same SSE events as the lists. The task
- * record is read again each time; its events come from the task store, which asks only for new ones.
+ * Follows the shared refresh, so the timeline moves on the same SSE events as the lists. The lists
+ * carry only a summary of each task; its whole record is read here, for the task on screen, and
+ * kept in the task store with its events, of which only the new ones are read.
  */
 export function useTaskDetail(taskId: string): TaskDetailData {
   const { version } = useCluster();
   const conversation = useTaskConversation(taskId);
-  const [read, setRead] = useState<{ taskId: string; task: ClusterTaskDetail | null; failed: boolean } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the re-read trigger
   useEffect(() => {
@@ -26,12 +28,13 @@ export function useTaskDetail(taskId: string): TaskDetailData {
     getClusterTask(taskId).then(
       (task) => {
         if (!cancelled) {
-          setRead({ taskId, task, failed: false });
+          setFailed(null);
+          void taskStore.setDetail(taskId, task).catch(() => {});
         }
       },
       () => {
         if (!cancelled) {
-          setRead((prev) => ({ taskId, task: prev?.taskId === taskId ? prev.task : null, failed: true }));
+          setFailed(taskId);
         }
       },
     );
@@ -40,6 +43,5 @@ export function useTaskDetail(taskId: string): TaskDetailData {
     };
   }, [taskId, version]);
 
-  const mine = read?.taskId === taskId ? read : null;
-  return { task: mine?.task ?? null, events: conversation.events, failed: mine?.failed ?? false };
+  return { task: conversation.detail ?? null, events: conversation.events, failed: failed === taskId };
 }

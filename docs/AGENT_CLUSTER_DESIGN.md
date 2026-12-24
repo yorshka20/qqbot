@@ -644,6 +644,8 @@ worker 还在时只落库，退出时再走一次；这之前 `hub_wait` 不醒�
    `commit-tree` 生成合并提交。没有 worktree 持有目标分支时 `update-ref` 移动它；有 worktree 持有时在那里 `merge --ff-only`，
    工作区跟着更新，那里未提交的改动和合入重叠时 git 拒绝，任务转 `blocked`，改动原样保留。冲突时没有东西要清理。
    需要 git 2.38 以上。同一集成分支的合入串行。
+   以 `waiting` 结束回合不经过这里：槽位和分支留给唤醒后的同一个 session，什么都不合入。所以 executor 的 prompt
+   （`executor-system.md`「交付：什么才算做完」）规定做完就 commit 并报 `completed`，不为等验收报 `waiting`。
 3. 冲突时任务转 `blocked`，`error` 写冲突文件和 git 的说明，发 `task_blocked` 事件；任务分支原样保留，planner 可以 spawn
    一个 executor 在自己的分支上 `git merge` 它来解决。
 4. 结算的是 job 的根任务且仍是 `completed` 时，把集成分支合入 `baseBranch`，用同一个合入函数，同名分支的合入串行。
@@ -984,15 +986,22 @@ CREATE TABLE cluster_help_requests (
 GET  /api/cluster/status           → 集群总览，含 `worktrees`：每项目的池大小和被租用的槽
 GET  /api/cluster/workers          → worker 列表和状态
 GET  /api/cluster/jobs             → job 列表（分页、过滤）
-GET  /api/cluster/jobs/:id         → 单个 job 详情，含 `integrationBranch`；内存窗口（7 天）外的 job 从数据库读
-GET  /api/cluster/tasks            → 未结束的 task；running 的不带 `output`（stdout 走 /output）
-GET  /api/cluster/tasks/:id        → 单个 task 详情，含 `branch` / `worktreePath` / `mergedAt`，有活跃订阅时含 `subscriptions`；running 时不带 `output`
+GET  /api/cluster/jobs/:id         → 单个 job 详情，含 `integrationBranch`；内存窗口（7 天）外的 job 从数据库读；`tasks` 是摘要
+GET  /api/cluster/tasks            → 未结束的 task 的摘要（`ClusterTaskSummary`）
+GET  /api/cluster/tasks/:id        → 单个 task 的完整记录，含 `branch` / `worktreePath` / `mergedAt`，有活跃订阅时含 `subscriptions`；running 时不带 `output`
 GET  /api/cluster/tasks/:id/events → 该 task 的事件，新的在前；`?after=<seq>` 只给 seq 更大的，旧的在前
 GET  /api/cluster/tasks/:id/output → worker stdout 文件的一段：`?from=&to=` 字节偏移，不给 `from` 是文件末尾 256 KiB
 GET  /api/cluster/events           → 全局事件流（分页）
 GET  /api/cluster/locks            → 当前活跃的文件锁
 GET  /api/cluster/help             → 待处理的 help request 列表
+```
 
+列表只给摘要：`/tasks`、`/jobs/:id` 的 `tasks` 和 `/tasks/:id` 的 `children` 不带 `output` / `filesModified` / `metadata`，
+`description` 截到前 1 000 字、`diffSummary` 只留第一行；worker 列表的 `lastReportSummary` / `boundTaskSummary` 截到 280 字。
+控制台每次刷新都读这些列表，完整记录只在打开某个 task 时读 `/tasks/:id`。worker 的 stdout 只在日志文件里，
+不在 `metadata` 里另存解析副本。
+
+```
 POST /api/cluster/jobs             → 创建 job（手动提交）
 POST /api/cluster/pause            → 暂停调度
 POST /api/cluster/resume           → 恢复调度

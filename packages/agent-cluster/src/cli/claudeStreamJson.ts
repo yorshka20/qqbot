@@ -14,7 +14,7 @@ import { logger } from '@qqbot/shared';
  * crashed before emitting any structured output), returns the raw string
  * verbatim. Never throws — parser failures are logged and degrade to raw.
  */
-export function parseClaudeStreamJson(raw: string): { finalMessage: string; rawEvents?: unknown[] } {
+export function parseClaudeStreamJson(raw: string): { finalMessage: string } {
   const trimmed = raw.trim();
   if (!trimmed) return { finalMessage: '' };
 
@@ -26,7 +26,7 @@ export function parseClaudeStreamJson(raw: string): { finalMessage: string; rawE
     return { finalMessage: raw };
   }
 
-  const events: unknown[] = [];
+  let events = 0;
   let resultText: string | undefined;
   let lastAssistantText: string | undefined;
 
@@ -40,7 +40,7 @@ export function parseClaudeStreamJson(raw: string): { finalMessage: string; rawE
       // Not JSON — could be a stray log line, ignore.
       continue;
     }
-    events.push(evt);
+    events++;
 
     // The `result` event is claude's terminal "here's the final answer"
     // event. Its shape is `{type: "result", subtype: "success", result: "..."}`.
@@ -67,12 +67,12 @@ export function parseClaudeStreamJson(raw: string): { finalMessage: string; rawE
     }
   }
 
-  if (events.length === 0) {
+  if (events === 0) {
     // First line looked like JSON but nothing parsed — bail to raw.
     logger.warn(`[claudeStreamJson] saw JSON-ish input but parsed 0 events; falling back to raw`);
     return { finalMessage: raw };
   }
 
   const finalMessage = resultText ?? lastAssistantText ?? raw;
-  return { finalMessage, rawEvents: events };
+  return { finalMessage };
 }
