@@ -8,7 +8,7 @@ export function DeliveryLine({ delivery, busy, onLand }: { delivery: Delivery; b
     <div className="mt-2 flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <StatusDot tone={delivery.tone} />
-        <span className="font-mono text-xs">{delivery.label}</span>
+        <span className="min-w-0 font-mono text-xs wrap-anywhere">{delivery.label}</span>
         {delivery.canLand && (
           <Button size="xs" variant="outline" disabled={busy} onClick={onLand}>
             <GitMerge />
@@ -17,7 +17,7 @@ export function DeliveryLine({ delivery, busy, onLand }: { delivery: Delivery; b
         )}
       </div>
       {delivery.detail && (
-        <pre className="max-h-32 overflow-auto rounded-md border bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-failed">
+        <pre className="max-h-32 overflow-y-auto rounded-md border bg-muted p-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-failed">
           {delivery.detail}
         </pre>
       )}

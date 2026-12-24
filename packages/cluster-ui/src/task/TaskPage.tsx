@@ -1,5 +1,16 @@
 import type { ClusterTaskDetail } from '@qqbot/api-types';
-import { ArrowLeft, Check, ChevronRight, PanelRight, PanelRightClose, Pin, PinOff, Square } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  PanelRight,
+  PanelRightClose,
+  Pin,
+  PinOff,
+  Square,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { acknowledgeClusterTask, killClusterTask, landClusterJob } from '../api';
@@ -33,6 +44,7 @@ import { isLive, stageOfStatus } from '../lib/stage';
 import { pathOfRun } from '../lib/taskList';
 import { formatClock, formatSpan } from '../lib/time';
 import { useNow } from '../lib/useNow';
+import { cn } from '../lib/utils';
 import { RunFlow } from '../topology/RunFlow';
 import { TopologyTab } from '../topology/TopologyTab';
 import { ConversationStream } from './ConversationStream';
@@ -116,6 +128,7 @@ function TaskView({ taskId, workerId }: { taskId: string; workerId: string | nul
   const pinned = usePinned().has(taskId);
   const [detailOpen, setDetailOpen] = useState(readDetailOpen);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [headerOpen, setHeaderOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -218,11 +231,12 @@ function TaskView({ taskId, workerId }: { taskId: string; workerId: string | nul
 
   const detailPanel = <DetailPanel task={task} live={live} onOpenLog={() => setLogOverlay(true)} />;
   const DetailIcon = detailOpen && !isMobile ? PanelRightClose : PanelRight;
+  const collapsed = isMobile && !headerOpen;
 
   const main = (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <header className="shrink-0 border-b px-3 py-3 md:px-6">
-        {workerId !== null && (
+      <header className={cn('shrink-0 border-b px-3 md:px-6', collapsed ? 'py-2' : 'py-3')}>
+        {workerId !== null && !collapsed && (
           <nav className="mb-1 flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
             <Link to={taskPath(taskId)} className="min-w-0 truncate hover:text-foreground hover:underline">
               {rootRun?.title ?? 'task'}
@@ -231,97 +245,129 @@ function TaskView({ taskId, workerId }: { taskId: string; workerId: string | nul
             <span className="min-w-0 truncate">{title}</span>
           </nav>
         )}
-        <div className="flex items-start justify-between gap-3">
-          <h1 className="min-w-0 text-lg font-semibold break-words">{title}</h1>
-          <Tooltip>
-            <TooltipTrigger asChild>
+        <div className={cn('flex justify-between gap-2', collapsed ? 'items-center' : 'items-start')}>
+          {collapsed ? (
+            <button
+              type="button"
+              onClick={() => setHeaderOpen(true)}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+            >
+              <StageBadge stage={stage} className="shrink-0" />
+              <h1 className="min-w-0 truncate text-base font-semibold">{title}</h1>
+            </button>
+          ) : (
+            <h1 className="min-w-0 text-lg font-semibold wrap-anywhere">{title}</h1>
+          )}
+          <div className="flex shrink-0 items-center">
+            {isMobile && (
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={toggleDetail}
-                aria-label={detailOpen && !isMobile ? '关闭详情' : '打开详情'}
+                onClick={() => setHeaderOpen((open) => !open)}
+                aria-expanded={!collapsed}
+                aria-label={collapsed ? '展开任务信息' : '收起任务信息'}
               >
-                <DetailIcon />
+                {collapsed ? <ChevronDown /> : <ChevronUp />}
               </Button>
-            </TooltipTrigger>
-            <TooltipContent>{detailOpen && !isMobile ? '关闭详情' : '打开详情'}</TooltipContent>
-          </Tooltip>
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          <StageBadge stage={stage} />
-          {live && planning && <Badge variant="outline">{PLANNING_STATE_LABEL[planning]}</Badge>}
-          {task.model && (
+            )}
             <Tooltip>
               <TooltipTrigger asChild>
-                <span>{modelDisplayName(task.model)}</span>
-              </TooltipTrigger>
-              <TooltipContent className="font-mono">{task.model}</TooltipContent>
-            </Tooltip>
-          )}
-          <Fact label="开始">{startedAt !== null ? formatClock(startedAt, now) : '尚未开始'}</Fact>
-          <Fact label={live ? '已跑' : '用时'}>{durationMs !== null ? formatSpan(durationMs) : '—'}</Fact>
-          {endedAt !== null && <Fact label="结束">{formatClock(endedAt, now)}</Fact>}
-          {task.parentTaskId && (
-            <Link
-              to={parentRun ? pathOfRun(parentRun, runs) : taskPath(taskId)}
-              className="underline underline-offset-2"
-            >
-              父运行 {parentRun?.title ?? task.parentTaskId}
-            </Link>
-          )}
-          {task.forkedFrom && (
-            <Link to={taskPath(task.forkedFrom)} className="underline underline-offset-2">
-              fork 自{' '}
-              {runs.find((candidate) => candidate.task.id === task.forkedFrom)?.title ?? task.forkedFrom.slice(0, 8)}
-            </Link>
-          )}
-          {overlay.created && !ticketId && (
-            <Link
-              to={{
-                pathname: location.pathname,
-                search: withOverlay(location.search, { ticket: { id: overlay.created } }),
-              }}
-              className="font-mono text-xs underline underline-offset-2"
-            >
-              已建 ticket {overlay.created}
-            </Link>
-          )}
-          {ticketId && (
-            <Link
-              to={{ pathname: location.pathname, search: withOverlay(location.search, { ticket: { id: ticketId } }) }}
-              className="font-mono text-xs underline underline-offset-2"
-            >
-              ticket {ticketId}
-            </Link>
-          )}
-        </div>
-        {delivery && <DeliveryLine delivery={delivery} busy={busy} onLand={land} />}
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {!live && task.status !== 'completed' && <RetryButton task={task} />}
-          {!live && <ForkButton task={task} />}
-          {live && <KillDialog busy={busy} onConfirm={kill} />}
-          {workerId === null && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button variant="ghost" onClick={() => togglePinned(taskId)} aria-pressed={pinned}>
-                  {pinned ? <PinOff /> : <Pin />}
-                  {pinned ? '取消钉住' : '钉住'}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={toggleDetail}
+                  aria-label={detailOpen && !isMobile ? '关闭详情' : '打开详情'}
+                >
+                  <DetailIcon />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{pinned ? '从对话列表顶部取消钉住' : '钉在对话列表顶部'}</TooltipContent>
+              <TooltipContent>{detailOpen && !isMobile ? '关闭详情' : '打开详情'}</TooltipContent>
             </Tooltip>
-          )}
-          {(stage === 'failed' || stage === 'blocked') && (
-            <Button variant="outline" disabled={busy} onClick={acknowledge}>
-              <Check />
-              标记已看
-            </Button>
-          )}
-          {workerId === null && (
-            <DeleteButton task={task} refused={jobLive ? '还有运行没结束：先终止再删除。' : null} />
-          )}
+          </div>
         </div>
-        {error && <p className="mt-1 text-xs break-words text-failed">{error}</p>}
+        {!collapsed && (
+          <>
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm wrap-anywhere">
+              <StageBadge stage={stage} />
+              {live && planning && <Badge variant="outline">{PLANNING_STATE_LABEL[planning]}</Badge>}
+              {task.model && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span>{modelDisplayName(task.model)}</span>
+                  </TooltipTrigger>
+                  <TooltipContent className="font-mono">{task.model}</TooltipContent>
+                </Tooltip>
+              )}
+              <Fact label="开始">{startedAt !== null ? formatClock(startedAt, now) : '尚未开始'}</Fact>
+              <Fact label={live ? '已跑' : '用时'}>{durationMs !== null ? formatSpan(durationMs) : '—'}</Fact>
+              {endedAt !== null && <Fact label="结束">{formatClock(endedAt, now)}</Fact>}
+              {task.parentTaskId && (
+                <Link
+                  to={parentRun ? pathOfRun(parentRun, runs) : taskPath(taskId)}
+                  className="underline underline-offset-2"
+                >
+                  父运行 {parentRun?.title ?? task.parentTaskId}
+                </Link>
+              )}
+              {task.forkedFrom && (
+                <Link to={taskPath(task.forkedFrom)} className="underline underline-offset-2">
+                  fork 自{' '}
+                  {runs.find((candidate) => candidate.task.id === task.forkedFrom)?.title ??
+                    task.forkedFrom.slice(0, 8)}
+                </Link>
+              )}
+              {overlay.created && !ticketId && (
+                <Link
+                  to={{
+                    pathname: location.pathname,
+                    search: withOverlay(location.search, { ticket: { id: overlay.created } }),
+                  }}
+                  className="font-mono text-xs underline underline-offset-2"
+                >
+                  已建 ticket {overlay.created}
+                </Link>
+              )}
+              {ticketId && (
+                <Link
+                  to={{
+                    pathname: location.pathname,
+                    search: withOverlay(location.search, { ticket: { id: ticketId } }),
+                  }}
+                  className="font-mono text-xs underline underline-offset-2"
+                >
+                  ticket {ticketId}
+                </Link>
+              )}
+            </div>
+            {delivery && <DeliveryLine delivery={delivery} busy={busy} onLand={land} />}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {!live && task.status !== 'completed' && <RetryButton task={task} />}
+              {!live && <ForkButton task={task} />}
+              {live && <KillDialog busy={busy} onConfirm={kill} />}
+              {workerId === null && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button variant="ghost" onClick={() => togglePinned(taskId)} aria-pressed={pinned}>
+                      {pinned ? <PinOff /> : <Pin />}
+                      {pinned ? '取消钉住' : '钉住'}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{pinned ? '从对话列表顶部取消钉住' : '钉在对话列表顶部'}</TooltipContent>
+                </Tooltip>
+              )}
+              {(stage === 'failed' || stage === 'blocked') && (
+                <Button variant="outline" disabled={busy} onClick={acknowledge}>
+                  <Check />
+                  标记已看
+                </Button>
+              )}
+              {workerId === null && (
+                <DeleteButton task={task} refused={jobLive ? '还有运行没结束：先终止再删除。' : null} />
+              )}
+            </div>
+          </>
+        )}
+        {error && <p className="mt-1 text-xs wrap-anywhere text-failed">{error}</p>}
       </header>
       <Tabs
         value={tab}

@@ -66,7 +66,9 @@ export function EndCard({ entry, ticketId, now }: { entry: Entry; ticketId?: str
             <span className="text-xs text-failed">失败原因</span>
             <CopyReason text={entry.reason} />
           </div>
-          <pre className="max-h-64 overflow-auto font-mono text-xs whitespace-pre-wrap break-words">{entry.reason}</pre>
+          <pre className="max-h-64 overflow-y-auto font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+            {entry.reason}
+          </pre>
         </div>
       )}
       {entry.files.length > 0 && (

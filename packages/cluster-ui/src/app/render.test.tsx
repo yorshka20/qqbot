@@ -634,6 +634,16 @@ describe('mobile', () => {
     expect(screen.getByRole('tablist')).not.toBeNull();
   });
 
+  test('a task header starts collapsed and opens to show its actions', async () => {
+    renderAt(`/t/${ROOT}/w/${FAILED}`);
+    const expand = await screen.findByLabelText('展开任务信息');
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+    fireEvent.click(expand);
+    expect(await screen.findByRole('button', { name: '重试' })).not.toBeNull();
+    fireEvent.click(screen.getByLabelText('收起任务信息'));
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+  });
+
   test('a worker page goes back to its task and opens details in a sheet', async () => {
     renderAt(`/t/${ROOT}/w/${DONE}`);
     await screen.findAllByText('甲模块进行中');

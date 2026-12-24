@@ -27,18 +27,18 @@ const COMPONENTS: Components = {
   ),
   pre: ({ node: _node, ...props }) => (
     <pre
-      className="my-2 overflow-x-auto rounded-md border bg-muted p-3 font-mono text-xs [&_code]:bg-transparent [&_code]:p-0"
+      className="my-2 rounded-md border bg-muted p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere [&_code]:bg-transparent [&_code]:p-0"
       {...props}
     />
   ),
   code: ({ node: _node, className, ...props }) => (
-    <code className={cn('rounded bg-muted px-1 py-0.5 font-mono text-[0.85em] break-words', className)} {...props} />
+    <code className={cn('rounded bg-muted px-1 py-0.5 font-mono text-[0.85em] wrap-anywhere', className)} {...props} />
   ),
 };
 
 export function Markdown({ children, className }: { children: string; className?: string }) {
   return (
-    <div className={cn('min-w-0 text-sm break-words', className)}>
+    <div className={cn('min-w-0 text-sm wrap-anywhere', className)}>
       <ReactMarkdown components={COMPONENTS}>{children}</ReactMarkdown>
     </div>
   );

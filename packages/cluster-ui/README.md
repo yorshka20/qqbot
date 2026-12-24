@@ -29,7 +29,7 @@ bun test packages/cluster-ui
 | 目录 | 内容 |
 |---|---|
 | `src/app/` | 外壳（侧栏 + 主区，手机上侧栏是抽屉）、快捷键、主题、钉住；`ClusterData.tsx` 是唯一的数据源；`TaskListPanel.tsx` 是对话列表，桌面在侧栏里，手机上就是首页 |
-| `src/task/` | 一条对话：对话卡片流（`cards/`）、输入框、详情面板、日志、结果 tab |
+| `src/task/` | 一条对话：对话卡片流（`cards/`）、输入框、详情面板、日志、结果 tab。手机上任务头部默认收成一行（状态 + 标题），点开才显示时间、ticket、交付和操作按钮；对话里的长行（代码块、路径、URL）一律换行，不横向滚动 |
 | `src/topology/` | 拓扑 tab：任务树（`TopologyTab`，节点两行：标题 / 模型 / 用时 / 已合入 / 续用次数，下一行是最近汇报或 diff 摘要；虚线「依赖」边来自 `dependsOn`），布局由 `lib/taskGraph.ts` 交给 dagre；点子运行或根节点进入这条运行的执行流程图（`RunFlow`：每次运行一个分组，其中按阶段分组、步骤自上而下，右侧是改动文件列），布局是纯函数 `lib/runFlow.ts`，点步骤在侧栏看原始记录 |
 | `src/inbox/` | 收件箱：提问、失败或受阻、待查看，以及已处理归档 |
 | `src/composer/` | 新任务 composer、ticket 抽屉、`submitRun` |
