@@ -2,8 +2,16 @@ import type { ClusterEventEntry, ClusterTaskOutputResponse } from '@qqbot/api-ty
 
 /** What the conversation and log views parse: the end of the log; the run flow takes all of it. */
 export const OUTPUT_TAIL_CHARS = 256 * 1024;
-/** The most of a log kept per task, as the daemon's largest read: past it the start is dropped. */
+/** How much of the log the whole-log view holds, as the daemon's largest read; see `capOutput`. */
 export const OUTPUT_MAX_BYTES = 8 * 1024 * 1024;
+
+/** A slice of the log as one read brought it: `from` / `next` are byte offsets in the file. */
+export interface OutputPiece {
+  from: number;
+  next: number;
+  /** The daemon compacts what it serves, so this is shorter than `next - from`. */
+  text: string;
+}
 
 /**
  * What this browser holds of one task's conversation. Both parts only grow on the daemon: events
@@ -15,23 +23,28 @@ export interface TaskConversation {
   events: ClusterEventEntry[];
   /** The largest seq in `events`; 0 before any. */
   eventSeq: number;
-  /** A contiguous byte range of the worker's stdout file. */
+  /**
+   * A contiguous byte range of the worker's stdout file, as the reads that brought it: each piece
+   * ends where the next begins. The text is not as long as the range, so the range is only ever
+   * cut between pieces, where the offsets are known.
+   */
+  pieces: OutputPiece[];
+  /** The pieces' text, joined. */
   output: string;
-  /** Byte offset of `output`'s start: above 0 when the log's beginning is not held. */
+  /** Byte offset of the first piece: above 0 when the log's beginning is not held. */
   outputFrom: number;
-  /** Byte offset of `output`'s end: where the next read starts. */
+  /** Byte offset where the last piece ends: where the next read starts. */
   outputNext: number;
 }
 
 export const EMPTY_CONVERSATION: TaskConversation = {
   events: [],
   eventSeq: 0,
+  pieces: [],
   output: '',
   outputFrom: 0,
   outputNext: 0,
 };
-
-const encoder = new TextEncoder();
 
 /** Add events read with `?after=<eventSeq>`, which come oldest first. */
 export function withEvents(conversation: TaskConversation, newer: ClusterEventEntry[]): TaskConversation {
@@ -43,48 +56,58 @@ export function withEvents(conversation: TaskConversation, newer: ClusterEventEn
   return { ...conversation, events, eventSeq: events[0].seq };
 }
 
-/** How the held output and a slice of the log fit together. */
-export type OutputJoin = 'append' | 'prepend' | 'replace';
-
-export function joinOf(conversation: TaskConversation, slice: ClusterTaskOutputResponse): OutputJoin {
-  const empty = conversation.outputNext === 0;
-  if (!empty && slice.from === conversation.outputNext) {
-    return 'append';
-  }
-  if (!empty && slice.next === conversation.outputFrom) {
-    return 'prepend';
-  }
-  return 'replace';
+/** The conversation holding exactly `pieces` of the log, which must be contiguous. */
+export function withPieces(conversation: TaskConversation, pieces: OutputPiece[]): TaskConversation {
+  return {
+    ...conversation,
+    pieces,
+    output: pieces.map((piece) => piece.text).join(''),
+    outputFrom: pieces.length > 0 ? pieces[0].from : 0,
+    outputNext: pieces.length > 0 ? pieces[pieces.length - 1].next : 0,
+  };
 }
 
 /** Put a slice of the log next to what is held; a slice that does not touch it replaces it. */
 export function withOutput(conversation: TaskConversation, slice: ClusterTaskOutputResponse): TaskConversation {
-  switch (joinOf(conversation, slice)) {
-    case 'append':
-      if (slice.output === '') {
-        return conversation;
-      }
-      return capOutput({ ...conversation, output: conversation.output + slice.output, outputNext: slice.next });
-    case 'prepend':
-      return capOutput({ ...conversation, output: slice.output + conversation.output, outputFrom: slice.from });
-    case 'replace':
-      return capOutput({ ...conversation, output: slice.output, outputFrom: slice.from, outputNext: slice.next });
+  const piece: OutputPiece = { from: slice.from, next: slice.next, text: slice.output };
+  const { pieces } = conversation;
+  if (pieces.length > 0 && slice.from === conversation.outputNext) {
+    if (slice.next === slice.from) {
+      return conversation;
+    }
+    return capOutput(withPieces(conversation, [...pieces, piece]));
   }
+  if (pieces.length > 0 && slice.next === conversation.outputFrom && slice.next > slice.from) {
+    return capOutput(withPieces(conversation, [piece, ...pieces]));
+  }
+  return withPieces(conversation, slice.next > slice.from ? [piece] : []);
 }
 
-/** Keep at most `OUTPUT_MAX_BYTES` of the log, dropping from its start. */
+/**
+ * Drop whole pieces from the start while what is left still spans `OUTPUT_MAX_BYTES` of the log:
+ * the whole-log view then never has to read the dropped start again (see `headRead`).
+ */
 export function capOutput(conversation: TaskConversation): TaskConversation {
-  const excess = conversation.outputNext - conversation.outputFrom - OUTPUT_MAX_BYTES;
-  if (excess <= 0) {
-    return conversation;
+  const { pieces, outputNext } = conversation;
+  let first = 0;
+  while (first < pieces.length - 1 && outputNext - pieces[first + 1].from >= OUTPUT_MAX_BYTES) {
+    first++;
   }
-  // A UTF-16 unit is at least one UTF-8 byte, so cutting `excess` units drops at least `excess` bytes.
-  const cut = conversation.output.slice(0, excess);
-  return {
-    ...conversation,
-    output: conversation.output.slice(excess),
-    outputFrom: conversation.outputFrom + encoder.encode(cut).length,
-  };
+  return first === 0 ? conversation : withPieces(conversation, pieces.slice(first));
+}
+
+/** Join neighbouring pieces up to `maxBytes` of the log each, for a log read in many small reads. */
+export function mergePieces(pieces: OutputPiece[], maxBytes: number): OutputPiece[] {
+  const merged: OutputPiece[] = [];
+  for (const piece of pieces) {
+    const last = merged[merged.length - 1];
+    if (last && last.next === piece.from && piece.next - last.from <= maxBytes) {
+      merged[merged.length - 1] = { from: last.from, next: piece.next, text: last.text + piece.text };
+    } else {
+      merged.push(piece);
+    }
+  }
+  return merged;
 }
 
 /** The part of the held log the conversation and log views parse. */

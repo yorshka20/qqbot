@@ -990,7 +990,7 @@ GET  /api/cluster/jobs/:id         → 单个 job 详情，含 `integrationBranc
 GET  /api/cluster/tasks            → 未结束的 task 的摘要（`ClusterTaskSummary`）
 GET  /api/cluster/tasks/:id        → 单个 task 的完整记录，含 `branch` / `worktreePath` / `mergedAt`，有活跃订阅时含 `subscriptions`；running 时不带 `output`
 GET  /api/cluster/tasks/:id/events → 该 task 的事件，新的在前；`?after=<seq>` 只给 seq 更大的，旧的在前
-GET  /api/cluster/tasks/:id/output → worker stdout 文件的一段：`?from=&to=` 字节偏移，不给 `from` 是文件末尾 256 KiB
+GET  /api/cluster/tasks/:id/output → worker stdout 文件的一段：`?from=&to=` 字节偏移，不给 `from` 是文件末尾 256 KiB；完整的 JSON 行去掉没人看的字段（thinking 的 `signature`、redacted thinking 的 `data`、图片 base64、Claude Code 的 `tool_use_result` 副本），被切开的行原样
 GET  /api/cluster/events           → 全局事件流（分页）
 GET  /api/cluster/locks            → 当前活跃的文件锁
 GET  /api/cluster/help             → 待处理的 help request 列表
@@ -1004,6 +1004,7 @@ GET  /api/cluster/help             → 待处理的 help request 列表
 `/api/cluster/*` 和 `/api/tickets/*` 的 JSON GET 带 `ETag`（响应体的哈希）和 `Cache-Control: private, no-cache`
 （`api/entityTag.ts`，在 `ClusterDaemon.mountRoutes` 里套在每个路由外面）：浏览器留着响应体，每次读都带 `If-None-Match`
 重新验证，没变就是没有响应体的 304。控制台每个集群事件都重读一遍列表，大多数列表（worker、历史、提问、锁）两次之间不变。
+SSE 只发通知不发数据：`init` 是空对象，`task_output` 只带文件大小，客户端收到后按上面的路由去读。
 
 ```
 POST /api/cluster/jobs             → 创建 job（手动提交）

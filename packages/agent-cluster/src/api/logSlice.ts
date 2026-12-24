@@ -50,7 +50,65 @@ export function wholeCharacters(bytes: Uint8Array): { start: number; end: number
   return { start, end };
 }
 
-/** Read a slice of a worker's stdout log; `from` / `to` are the request's byte offsets. */
+/**
+ * Fields of a CLI's stream-json events that no reader shows and that carry most of the bytes:
+ * a thinking block's `signature` and a redacted one's `data` (opaque, for the vendor's API only),
+ * the base64 of an image a tool read, and Claude Code's `tool_use_result`, its structured copy of
+ * the tool result that the event's `content` already holds.
+ */
+function compactEvent(value: unknown, depth = 0): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => compactEvent(item, depth + 1));
+  }
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  const record = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(record)) {
+    if (key === 'signature' && typeof field === 'string') {
+      continue;
+    }
+    if (key === 'data' && record.type === 'redacted_thinking') {
+      continue;
+    }
+    if (key === 'data' && record.type === 'base64') {
+      continue;
+    }
+    if (key === 'tool_use_result' && depth === 0) {
+      continue;
+    }
+    out[key] = compactEvent(field, depth + 1);
+  }
+  return out;
+}
+
+/**
+ * The log with every complete JSON line compacted (see `compactEvent`). A line the slice cuts is
+ * left as it is: the start of a slice can fall inside one, and so can its end while the worker
+ * writes, and the reader joins the two halves from adjacent slices.
+ */
+export function compactLog(text: string): string {
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length - 1; i++) {
+    const line = lines[i];
+    if (!line.startsWith('{')) {
+      continue;
+    }
+    try {
+      lines[i] = JSON.stringify(compactEvent(JSON.parse(line)));
+    } catch {
+      // Not a whole JSON line: the tail of one the slice starts inside.
+    }
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Read a slice of a worker's stdout log; `from` / `to` are the request's byte offsets. `from` and
+ * `next` are offsets in the file, `output` is its compacted text (see `compactLog`), so it is
+ * shorter than `next - from`.
+ */
 export async function readLogSlice(
   file: { size: number; slice(start: number, end: number): Blob },
   from?: number,
@@ -61,7 +119,7 @@ export async function readLogSlice(
   const bytes = new Uint8Array(await file.slice(range.from, range.to).arrayBuffer());
   const { start, end } = wholeCharacters(bytes);
   return {
-    output: new TextDecoder().decode(bytes.subarray(start, end)),
+    output: compactLog(new TextDecoder().decode(bytes.subarray(start, end))),
     from: range.from + start,
     next: range.from + end,
     size,

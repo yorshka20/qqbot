@@ -680,7 +680,7 @@ export class ClusterApi implements HubRoute {
         // otherwise quiet stream needs a comment line, which SSE clients ignore.
         const keepAlive = setInterval(() => write(': keepalive\n\n'), SSE_KEEPALIVE_MS);
 
-        send('init', { workers: hub.workerRegistry.getAll() });
+        send('init', {});
 
         const subscriber = {
           send,

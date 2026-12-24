@@ -3,12 +3,13 @@ import { type DBSchema, type IDBPDatabase, openDB } from 'idb';
 import {
   EMPTY_CONVERSATION,
   headRead,
-  joinOf,
+  mergePieces,
   nextOutputRead,
-  type OutputJoin,
+  type OutputPiece,
   type TaskConversation,
   withEvents,
   withOutput,
+  withPieces,
 } from './taskCache';
 
 /** How much of the log a view needs: the tail for the conversation and log, the whole for the run flow. */
@@ -41,12 +42,9 @@ interface StoredEvent {
   event: ClusterEventEntry;
 }
 
-/** A contiguous piece of the log; a task's pieces, ordered by `from`, are its held output. */
-interface OutputChunk {
+/** One held piece of a task's log; ordered by `from`, a task's chunks are its `pieces`. */
+interface OutputChunk extends OutputPiece {
   taskId: string;
-  from: number;
-  next: number;
-  text: string;
 }
 
 export interface TaskCacheSchema extends DBSchema {
@@ -64,8 +62,10 @@ const MAX_STORED_TASKS = 200;
 const MAX_STORED_BYTES = 256 * 1024 * 1024;
 /** Tasks kept in memory once no view shows them. */
 const MAX_IDLE_IN_MEMORY = 20;
-/** A log appended to in many small reads is rewritten as one piece when loaded. */
+/** A log appended to in many small reads has its pieces joined when loaded… */
 const MAX_CHUNKS = 64;
+/** …into pieces of up to this much of the log, so the cap still drops the start in small steps. */
+const MERGED_PIECE_BYTES = 1024 * 1024;
 
 export function openTaskCacheDatabase(name = DB_NAME): Promise<TaskCacheDatabase> | null {
   if (typeof indexedDB === 'undefined') {
@@ -171,15 +171,14 @@ export function createTaskStore(reader: TaskReader, database: Promise<TaskCacheD
     if (!meta) {
       return null;
     }
+    const held = chunks.map(({ from, next, text }) => ({ from, next, text }));
+    const pieces = held.length > MAX_CHUNKS ? mergePieces(held, MERGED_PIECE_BYTES) : held;
     const conversation = {
-      events: events.map((stored) => stored.event).reverse(),
+      ...withPieces({ ...EMPTY_CONVERSATION, events: events.map((stored) => stored.event).reverse() }, pieces),
       eventSeq: meta.eventSeq,
-      output: chunks.map((chunk) => chunk.text).join(''),
-      outputFrom: meta.outputFrom,
-      outputNext: meta.outputNext,
       detail: meta.detail,
     };
-    if (chunks.length > MAX_CHUNKS) {
+    if (pieces !== held) {
       void rewriteOutput(taskId, conversation);
     }
     return conversation;
@@ -217,23 +216,17 @@ export function createTaskStore(reader: TaskReader, database: Promise<TaskCacheD
     const tx = store.transaction(['tasks', 'output'], 'readwrite');
     const output = tx.objectStore('output');
     await output.delete(rangeOf(taskId));
-    await output.put({
-      taskId,
-      from: conversation.outputFrom,
-      next: conversation.outputNext,
-      text: conversation.output,
-    });
+    await Promise.all(conversation.pieces.map((piece) => output.put({ taskId, ...piece })));
     await tx.objectStore('tasks').put(metaOf(taskId, conversation, get(taskId).detail ?? conversation.detail));
     await tx.done;
   }
 
-  /** Write what one read added: new events, and the new piece of the log or the whole of it. */
+  /** Write what one read changed: new events, and the pieces of the log it added or dropped. */
   async function persist(
     taskId: string,
     before: TaskConversation,
     after: TaskConversation,
     events: ClusterEventEntry[],
-    slice: { join: OutputJoin; read: ClusterTaskOutputResponse } | null,
   ): Promise<void> {
     const store = await db;
     if (!store) {
@@ -246,19 +239,19 @@ export function createTaskStore(reader: TaskReader, database: Promise<TaskCacheD
         writes.push(tx.objectStore('events').put({ taskId, seq: event.seq, event }));
       }
     }
-    if (slice && after.output !== before.output) {
+    if (after.pieces !== before.pieces) {
       const output = tx.objectStore('output');
-      const piece =
-        (slice.join === 'append' && after.outputFrom === before.outputFrom) ||
-        (slice.join === 'prepend' && after.outputFrom === slice.read.from);
-      if (piece) {
-        writes.push(output.put({ taskId, from: slice.read.from, next: slice.read.next, text: slice.read.output }));
-      } else {
-        writes.push(
-          output
-            .delete(rangeOf(taskId))
-            .then(() => output.put({ taskId, from: after.outputFrom, next: after.outputNext, text: after.output })),
-        );
+      const kept = new Set(after.pieces);
+      for (const piece of before.pieces) {
+        if (!kept.has(piece)) {
+          writes.push(output.delete([taskId, piece.from]));
+        }
+      }
+      const held = new Set(before.pieces);
+      for (const piece of after.pieces) {
+        if (!held.has(piece)) {
+          writes.push(output.put({ taskId, ...piece }));
+        }
       }
     }
     await Promise.all([...writes, tx.done]);
@@ -274,14 +267,10 @@ export function createTaskStore(reader: TaskReader, database: Promise<TaskCacheD
       return null;
     }
     const before = get(taskId);
-    let after = withEvents(before, events);
-    let slice: { join: OutputJoin; read: ClusterTaskOutputResponse } | null = null;
-    if (read) {
-      slice = { join: joinOf(after, read), read };
-      after = withOutput(after, read);
-    }
+    const withNewEvents = withEvents(before, events);
+    const after = read ? withOutput(withNewEvents, read) : withNewEvents;
     set(taskId, { ...after, synced: true });
-    await persist(taskId, before, after, events, slice).catch(() => {});
+    await persist(taskId, before, after, events).catch(() => {});
     return after;
   }
 

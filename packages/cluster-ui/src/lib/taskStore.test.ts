@@ -95,6 +95,30 @@ describe('createTaskStore', () => {
     expect(reopened.get('task-a').output).toBe('abc');
   });
 
+  test('compacted reads, shorter than their byte range, reload with their offsets and read on from the file cursor', async () => {
+    const reads: string[] = [];
+    const log = { size: 100 };
+    const reader: TaskReader = {
+      async eventsAfter() {
+        return [];
+      },
+      async output(_taskId, range) {
+        const from = range.from ?? 0;
+        reads.push(`output ${range.from ?? 'tail'}`);
+        return { output: `[${from}-${log.size}]`, from, next: log.size, size: log.size };
+      },
+    };
+    const database = freshDatabase();
+    await createTaskStore(reader, database).sync('task-a');
+    log.size = 250;
+    await createTaskStore(reader, database).sync('task-a');
+
+    const reopened = createTaskStore(reader, database);
+    await reopened.sync('task-a');
+    expect(reads).toEqual(['output tail', 'output 100', 'output 250']);
+    expect(reopened.get('task-a')).toMatchObject({ output: '[0-100][100-250]', outputFrom: 0, outputNext: 250 });
+  });
+
   test('the whole-log view fills in the start the tail read left out', async () => {
     const daemon = fakeDaemon();
     daemon.state.log = 'start-and-end';

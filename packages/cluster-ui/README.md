@@ -44,7 +44,7 @@ bun test packages/cluster-ui
 事件按 seq、stdout 按字节偏移各带一个游标，打开或刷新时只读游标之后的部分；`task_output` 只带文件大小，正在显示的 task 才去读新增的字节。
 task 的完整记录（`/tasks/:id`）只在打开它时读，和对话一起存进 store；列表（`ClusterData`）里只有摘要（`ClusterTaskSummary`），
 task 页的正文要等完整记录到了才显示。完整记录不跟着每次刷新重读，只在这个 task 或它的 child 的列表行变了时重读
-（`recordKey`，不算 `usage`：运行中每一轮都在变，页面从列表行取它）。列表本身每次刷新都读，没变的由 daemon 回 304。对话和日志视图解析 stdout 的最后 256 KB，执行流程图要整份（最多 8 MiB），缺的开头一次补齐。没有 IndexedDB 时（测试、隐私模式）只在内存里。
+（`recordKey`，不算 `usage`：运行中每一轮都在变，页面从列表行取它）。列表本身每次刷新都读，没变的由 daemon 回 304。对话和日志视图解析 stdout 的最后 256 KB，执行流程图要整份（最近 8 MiB），缺的开头一次补齐。daemon 下发的是压缩过的行，文字比字节范围短，所以 stdout 按读回来的块（`pieces`，各带文件里的字节偏移）存，内存和 IndexedDB 一一对应，超出上限时只整块丢开头。没有 IndexedDB 时（测试、隐私模式）只在内存里。
 
 路由（`react-router`，浏览器 history，daemon 对未知路径回退到 `index.html`）：
 

@@ -1,21 +1,22 @@
 import { describe, expect, test } from 'bun:test';
 import type { ClusterEventEntry } from '@qqbot/api-types';
 import {
-  capOutput,
   EMPTY_CONVERSATION,
   headRead,
+  mergePieces,
   nextOutputRead,
   OUTPUT_MAX_BYTES,
   type TaskConversation,
   withEvents,
   withOutput,
+  withPieces,
 } from './taskCache';
 
 function event(seq: number): ClusterEventEntry {
   return { seq, timestamp: seq, createdAt: '', type: 'worker_progress', sourceWorkerId: 'w1', data: {} };
 }
 
-const held: TaskConversation = { ...EMPTY_CONVERSATION, output: 'cdef', outputFrom: 2, outputNext: 6 };
+const held: TaskConversation = withPieces(EMPTY_CONVERSATION, [{ from: 2, next: 6, text: 'cdef' }]);
 
 describe('withEvents', () => {
   test('puts newer events in front and skips ones already held', () => {
@@ -53,12 +54,43 @@ describe('withOutput', () => {
   });
 });
 
-describe('capOutput', () => {
-  test('drops the start of a log past the cap and moves its offset by the bytes dropped', () => {
-    const output = `丝${'a'.repeat(OUTPUT_MAX_BYTES)}`;
-    const capped = capOutput({ ...EMPTY_CONVERSATION, output, outputFrom: 0, outputNext: OUTPUT_MAX_BYTES + 3 });
-    expect(capped.output.length).toBe(OUTPUT_MAX_BYTES - 2);
-    expect(capped.outputFrom).toBe(5);
+describe('compacted pieces', () => {
+  test('keep the file offsets of a read whose text is shorter than its range', () => {
+    const appended = withOutput(held, { output: 'g', from: 6, next: 40, size: 40 });
+    expect(appended).toMatchObject({ output: 'cdefg', outputFrom: 2, outputNext: 40 });
+    expect(nextOutputRead(appended, 50)).toEqual({ from: 40 });
+  });
+
+  test('drop whole pieces from the start, only while the rest still spans the cap', () => {
+    const MiB = 1024 * 1024;
+    let conversation = withPieces(EMPTY_CONVERSATION, [
+      { from: 0, next: MiB, text: 'a' },
+      { from: MiB, next: 8 * MiB, text: 'b' },
+    ]);
+    conversation = withOutput(conversation, { output: 'c', from: 8 * MiB, next: 8 * MiB + 10, size: 8 * MiB + 10 });
+    expect(conversation.pieces.map((piece) => piece.text)).toEqual(['a', 'b', 'c']);
+
+    conversation = withOutput(conversation, { output: 'd', from: 8 * MiB + 10, next: 9 * MiB, size: 9 * MiB });
+    expect(conversation.output).toBe('bcd');
+    expect(conversation.outputFrom).toBe(MiB);
+    expect(headRead(conversation, 9 * MiB)).toBeNull();
+  });
+
+  test('merge neighbours up to a size, and never across a gap', () => {
+    const merged = mergePieces(
+      [
+        { from: 0, next: 4, text: 'a' },
+        { from: 4, next: 8, text: 'b' },
+        { from: 8, next: 20, text: 'c' },
+        { from: 30, next: 32, text: 'd' },
+      ],
+      10,
+    );
+    expect(merged).toEqual([
+      { from: 0, next: 8, text: 'ab' },
+      { from: 8, next: 20, text: 'c' },
+      { from: 30, next: 32, text: 'd' },
+    ]);
   });
 });
 
@@ -72,7 +104,7 @@ describe('reads', () => {
 
   test('the head read fills the start of a log within the cap', () => {
     expect(headRead(held, 6)).toEqual({ from: 0, to: 2 });
-    expect(headRead({ ...held, outputFrom: 0 }, 6)).toBeNull();
+    expect(headRead(withPieces(EMPTY_CONVERSATION, [{ from: 0, next: 6, text: 'abcdef' }]), 6)).toBeNull();
     expect(headRead(EMPTY_CONVERSATION, 6)).toBeNull();
   });
 });

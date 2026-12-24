@@ -95,8 +95,8 @@ export interface ClusterStatusResponse {
 
 /**
  * A worker as the hub registry holds it. The job / ticket fields are filled in only
- * by the routes that resolve them (`/workers`, `/jobs/:id/workers`) — the SSE `init`
- * event carries the bare registry row, which is why they are optional here.
+ * by the routes that resolve them (`/workers`, `/jobs/:id/workers`), which is why they
+ * are optional here.
  */
 export interface ClusterWorkerRegistration {
   workerId: string;
@@ -394,7 +394,9 @@ export interface ClusterJobSubmitBody {
  * `GET /api/cluster/tasks/:id/output?from=<byte>&to=<byte>`: a slice of the worker's stdout file, which
  * outlives the worker and is only ever appended to, so a byte offset is a cursor: read on with
  * `?from=<next>`. Without `from` the slice is the end of the file. One response carries at most 8 MiB;
- * a slice cut short ends before `to`. Offsets always fall between UTF-8 characters.
+ * a slice cut short ends before `to`. Offsets always fall between UTF-8 characters. `output` is the
+ * slice with each complete JSON line compacted: fields no reader shows (thinking signatures, image
+ * base64, Claude Code's `tool_use_result` copy) are dropped, so it is shorter than `next - from`.
  */
 export interface ClusterTaskOutputResponse {
   output: string;
