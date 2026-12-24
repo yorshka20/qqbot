@@ -4,7 +4,7 @@ import { modelDisplayName } from './model';
 describe('modelDisplayName', () => {
   test('reads a claude id as family and version', () => {
     expect(modelDisplayName('claude-sonnet-5-5')).toBe('Claude Sonnet 5.5');
-    expect(modelDisplayName('claude-opus-5-5')).toBe('Claude Opus 5.5');
+    expect(modelDisplayName('claude-opus-5-6')).toBe('Claude Opus 5.6');
     expect(modelDisplayName('claude-haiku-5-5')).toBe('Claude Haiku 5.5');
     expect(modelDisplayName('claude-fable-5-1')).toBe('Claude Fable 5.1');
   });

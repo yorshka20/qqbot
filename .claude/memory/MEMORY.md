@@ -18,7 +18,7 @@ Accumulated user preferences and project facts for this repo, one file per entry
 
 - [feedback_prompts_live_in_prompt_files.md](feedback_prompts_live_in_prompt_files.md) — prompt 文字只能在 prompts/ 模板文件里，代码只加载并填 {{TOKEN}}，一句 prose 都不能写进 .ts
 
-- [feedback_subsessions_use_opus.md](feedback_subsessions_use_opus.md) — 开的子 session / subagent 一律 claude-opus-5-5，不用 fable
+- [feedback_subsessions_use_opus.md](feedback_subsessions_use_opus.md) — 开的子 session / subagent 一律 claude-opus-5-6，不用 fable
 
 ## Code-shape corrections
 

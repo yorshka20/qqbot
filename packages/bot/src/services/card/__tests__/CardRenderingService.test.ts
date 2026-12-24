@@ -13,8 +13,8 @@ function managerWithDefault(defaultTarget: { provider: string; model?: string } 
   const provider = {
     name: 'anthropic',
     getCapabilities: () => ['llm'],
-    getConfig: () => ({ model: 'claude-opus-5-5' }),
-    getDefaultModel: () => 'claude-opus-5-5',
+    getConfig: () => ({ model: 'claude-opus-5-6' }),
+    getDefaultModel: () => 'claude-opus-5-6',
   };
   return {
     getDefaultLLM: () => defaultTarget,
@@ -46,7 +46,7 @@ describe('CardRenderingService attribution', () => {
   it('uses the provider default model when the default target names none', () => {
     const { service } = serviceFor(managerWithDefault({ provider: 'anthropic' }));
 
-    expect(service.defaultAttribution()).toEqual({ provider: 'anthropic', model: 'claude-opus-5-5' });
+    expect(service.defaultAttribution()).toEqual({ provider: 'anthropic', model: 'claude-opus-5-6' });
   });
 
   it('refuses to attribute a card when no default LLM is configured', () => {

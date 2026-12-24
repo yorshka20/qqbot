@@ -78,7 +78,7 @@ const root = task(ROOT, {
   workerTemplate: 'planner',
   workerId: 'worker-root',
   startedAt: iso(-20 * MIN),
-  model: 'claude-opus-5-5',
+  model: 'claude-opus-5-6',
 });
 const doneChild = task(DONE, {
   description: '实现甲模块',
@@ -181,7 +181,7 @@ const TEMPLATES: ClusterTemplatesResponse = {
       type: 'claude',
       role: 'planner',
       command: 'claude',
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
       maxConcurrent: 1,
       capabilities: [],
       costTier: 'high',

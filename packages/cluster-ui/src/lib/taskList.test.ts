@@ -145,7 +145,7 @@ describe('buildTaskList', () => {
   test('the query is case-insensitive and also matches the model', () => {
     const runs = [
       run({ id: 'x', title: 'Fix Build', stage: 'running' }),
-      run({ id: 'y', title: 'other', stage: 'running', model: 'claude-opus-5-5' }),
+      run({ id: 'y', title: 'other', stage: 'running', model: 'claude-opus-5-6' }),
     ];
     expect(ids(buildTaskList(runs, { now: NOW, query: 'fix build', pinned: NONE }).active)).toEqual(['x']);
     expect(ids(buildTaskList(runs, { now: NOW, query: 'OPUS', pinned: NONE }).active)).toEqual(['y']);
