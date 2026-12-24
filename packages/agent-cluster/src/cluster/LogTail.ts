@@ -18,7 +18,8 @@ export class LogTail {
   constructor(
     private readonly path: string,
     private readonly onLine: (line: string) => void,
-    private readonly onChunk: (text: string) => void,
+    /** `size` is the file's size after the chunk: the byte offset a reader of the file has reached. */
+    private readonly onChunk: (text: string, size: number) => void,
     private readonly intervalMs = 300,
   ) {}
 
@@ -63,7 +64,7 @@ export class LogTail {
     }
     this.offset = size;
     const text = buffer.toString('utf8');
-    this.onChunk(text);
+    this.onChunk(text, size);
     this.pending += text;
     const lines = this.pending.split('\n');
     this.pending = lines.pop() ?? '';

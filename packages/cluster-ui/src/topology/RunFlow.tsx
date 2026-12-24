@@ -1,19 +1,19 @@
 import { Background, Controls, type Edge, type Node, ReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { getClusterTaskEvents, getClusterTaskOutput } from '../api';
 import { useResolvedTheme } from '../app/theme';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../components/ui/sheet';
-import { useOutput } from '../lib/outputs';
 import { layoutRunFlow, type RunFlowNode } from '../lib/runFlow';
 import { buildRunTrace, type RunTrace, type TraceStep } from '../lib/runTrace';
 import { parseTranscript, type TranscriptEntry } from '../lib/transcript';
 import { TranscriptRow } from '../task/TranscriptRow';
+import { taskStore, useTaskConversation } from '../task/taskConversations';
 import { FileNode, MoreNode, PhaseNode, ReadOnlyNode, SegmentNode } from './RunFlowNodes';
 import { StepNode } from './StepNode';
 
-const REFETCH_DEBOUNCE_MS = 2000;
+/** Parsing up to 8 MiB of log on every appended chunk would stall the page. */
+const REBUILD_DEBOUNCE_MS = 2000;
 
 const nodeTypes = {
   segment: SegmentNode,
@@ -55,44 +55,47 @@ function toFlowNode(node: RunFlowNode, selectedStepId: string | null): Node {
 }
 
 function useRunTrace(taskId: string): { loaded: Loaded | null; failed: boolean } {
-  const output = useOutput(taskId);
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [failed, setFailed] = useState(false);
-  const generation = useRef(0);
+  const conversation = useTaskConversation(taskId);
+  const [whole, setWhole] = useState<{ taskId: string; failed: boolean } | null>(null);
+  const [loaded, setLoaded] = useState<{ taskId: string; value: Loaded } | null>(null);
 
-  const load = useRef(() => {});
-  load.current = () => {
-    const mine = ++generation.current;
-    Promise.all([getClusterTaskOutput(taskId, { full: true }), getClusterTaskEvents(taskId)])
-      .then(([{ output: full, truncated }, events]) => {
-        if (mine !== generation.current) {
-          return;
-        }
-        const resumes = events
+  useEffect(() => {
+    let cancelled = false;
+    taskStore.sync(taskId, 'full').then(
+      () => !cancelled && setWhole({ taskId, failed: false }),
+      () => !cancelled && setWhole({ taskId, failed: true }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [taskId]);
+
+  const ready = whole?.taskId === taskId && !whole.failed;
+  const current = loaded?.taskId === taskId ? loaded.value : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed conversation is the trigger; `current` only picks the delay
+  useEffect(() => {
+    if (!ready) {
+      return;
+    }
+    const timer = setTimeout(
+      () => {
+        const resumes = conversation.events
           .filter((event) => event.type === 'task_resumed')
           .sort((a, b) => a.timestamp - b.timestamp)
           .map((event) => ({
             at: event.timestamp,
             reason: typeof event.data.reason === 'string' ? event.data.reason : undefined,
           }));
-        const entries = parseTranscript(full) ?? [];
-        setLoaded({ entries, trace: buildRunTrace(entries, { truncated, resumes }) });
-        setFailed(false);
-      })
-      .catch(() => {
-        if (mine === generation.current) {
-          setFailed(true);
-        }
-      });
-  };
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `load` is a stable ref and `output` is the trigger
-  useEffect(() => {
-    const timer = setTimeout(() => load.current(), loaded === null ? 0 : REFETCH_DEBOUNCE_MS);
+        const entries = parseTranscript(conversation.output) ?? [];
+        const trace = buildRunTrace(entries, { truncated: conversation.outputFrom > 0, resumes });
+        setLoaded({ taskId, value: { entries, trace } });
+      },
+      current === null ? 0 : REBUILD_DEBOUNCE_MS,
+    );
     return () => clearTimeout(timer);
-  }, [taskId, output]);
+  }, [taskId, ready, conversation]);
 
-  return { loaded, failed };
+  return { loaded: current, failed: whole?.taskId === taskId && whole.failed };
 }
 
 export function RunFlow({ taskId, backTo }: { taskId: string; backTo: string }) {

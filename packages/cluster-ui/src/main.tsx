@@ -8,8 +8,10 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import { App } from './app/App';
 import { applyStoredTheme } from './app/theme';
+import { taskStore } from './task/taskConversations';
 
 applyStoredTheme();
+void taskStore.prune().catch(() => {});
 
 const root = document.getElementById('root');
 if (!root) {

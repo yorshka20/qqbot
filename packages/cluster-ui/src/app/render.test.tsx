@@ -257,10 +257,16 @@ function json(body: unknown, status = 200): Response {
 const realFetch = globalThis.fetch;
 
 function fakeFetch(input: RequestInfo | URL): Promise<Response> {
-  const path = new URL(String(input), 'http://localhost').pathname;
+  const url = new URL(String(input), 'http://localhost');
+  const path = url.pathname;
   const events = path.match(/^\/api\/cluster\/tasks\/([^/]+)\/events$/);
   if (events) {
-    return Promise.resolve(json(EVENTS[decodeURIComponent(events[1])] ?? []));
+    const after = Number(url.searchParams.get('after') ?? 0);
+    const all = EVENTS[decodeURIComponent(events[1])] ?? [];
+    return Promise.resolve(json(all.filter((event) => event.seq > after).sort((a, b) => a.seq - b.seq)));
+  }
+  if (/^\/api\/cluster\/tasks\/[^/]+\/output$/.test(path)) {
+    return Promise.resolve(json({ output: '', from: 0, next: 0, size: 0 }));
   }
   const taskMatch = path.match(/^\/api\/cluster\/tasks\/([^/]+)$/);
   if (taskMatch) {

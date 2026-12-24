@@ -61,6 +61,7 @@ export const CLUSTER_TABLE_STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_cluster_events_worker ON cluster_events(sourceWorkerId, seq)`,
   `CREATE INDEX IF NOT EXISTS idx_cluster_events_type ON cluster_events(type, seq)`,
+  `CREATE INDEX IF NOT EXISTS idx_cluster_events_task ON cluster_events(taskId, seq)`,
   `CREATE TABLE IF NOT EXISTS cluster_help_requests (
   id TEXT PRIMARY KEY,
   workerId TEXT NOT NULL,

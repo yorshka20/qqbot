@@ -35,10 +35,14 @@ bun test packages/cluster-ui
 | `src/composer/` | 新任务 composer、ticket 抽屉、`submitRun` |
 | `src/settings/` | 设置的六个分组：workers、templates、projects、concurrency、daemon、console |
 | `src/components/` | 业务组件；`components/ui/` 是 shadcn 生成的基础组件 |
-| `src/lib/` | 纯逻辑，都有单测：`routes`（路由契约）、`taskList`（对话列表分组与钉住）、`taskGraph`（拓扑图）、`home`、`stage`（状态映射）、`inbox`、`runs`（运行聚合、`resolveTemplate`、planner ticket 草稿）、`templates`（模板按角色分组、backend tag）、`planning`（规划模式与规划状态）、`conversation` / `transcript`（对话视图）、`runTrace`（把对话折成阶段 / 步骤 / 文件）、`runFlow`（执行流程图布局）、`logs`、`usage` / `model`、`window`、`timeline`、`resume`、`workers`、`daemon`、`slots` |
+| `src/lib/` | 纯逻辑，都有单测：`routes`（路由契约）、`taskList`（对话列表分组与钉住）、`taskGraph`（拓扑图）、`home`、`stage`（状态映射）、`inbox`、`runs`（运行聚合、`resolveTemplate`、planner ticket 草稿）、`templates`（模板按角色分组、backend tag）、`planning`（规划模式与规划状态）、`conversation` / `transcript`（对话视图）、`runTrace`（把对话折成阶段 / 步骤 / 文件）、`runFlow`（执行流程图布局）、`logs`、`usage` / `model`、`window`、`timeline`、`resume`、`workers`、`daemon`、`slots`、`taskCache`（task 对话的游标与合并）、`taskStore`（它的 IndexedDB 存储） |
 | `src/api.ts` `src/stream/` `src/auth/` | HTTP、SSE（fetch + ReadableStream，因为 `EventSource` 带不了 Authorization）、token |
 
 全页一条 SSE，事件触发 `ClusterData` 刷新；轮询只在流断开时兜底，切回隐藏的页签时补一次。
+
+每个 task 的对话（事件和 worker stdout）由 `lib/taskStore.ts` 持有：内存里一份给视图，IndexedDB 里一份跨页面加载（最多 200 个 task、256 MiB，按最近打开淘汰）。
+事件按 seq、stdout 按字节偏移各带一个游标，打开或刷新时只读游标之后的部分；`task_output` 只带文件大小，正在显示的 task 才去读新增的字节。
+对话和日志视图解析 stdout 的最后 256 KB，执行流程图要整份（最多 8 MiB），缺的开头一次补齐。没有 IndexedDB 时（测试、隐私模式）只在内存里。
 
 路由（`react-router`，浏览器 history，daemon 对未知路径回退到 `index.html`）：
 

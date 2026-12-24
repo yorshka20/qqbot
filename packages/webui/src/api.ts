@@ -23,6 +23,7 @@ import type {
   ClusterTask,
   ClusterTaskCancelledResponse,
   ClusterTaskDetail,
+  ClusterTaskOutputResponse,
   ClusterTemplatesResponse,
   ClusterWorkerHistoryResponse,
   ClusterWorkerKilledResponse,
@@ -663,13 +664,23 @@ export async function listClusterTasks(): Promise<ClusterTask[]> {
 }
 
 /** Fetch a single task with full detail (description, output, metadata, children). */
+/** A running task's record comes without its stdout; the end of its log is read alongside. */
 export async function getClusterTask(taskId: string): Promise<ClusterTaskDetail> {
   const res = await fetch(`${clusterApiBase()}/tasks/${encodeURIComponent(taskId)}`);
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(err.error ?? `Get cluster task failed: ${res.status}`);
   }
-  return res.json() as Promise<ClusterTaskDetail>;
+  const task = (await res.json()) as ClusterTaskDetail;
+  if (task.status !== 'running') {
+    return task;
+  }
+  const out = await fetch(`${clusterApiBase()}/tasks/${encodeURIComponent(taskId)}/output`);
+  if (!out.ok) {
+    return task;
+  }
+  const { output, from, size } = (await out.json()) as ClusterTaskOutputResponse;
+  return { ...task, output, outputBytes: size, outputTruncated: from > 0 };
 }
 
 export async function listClusterEvents(opts?: {

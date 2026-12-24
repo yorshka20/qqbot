@@ -60,17 +60,17 @@ describe('GET /api/cluster/tasks/:id/output', () => {
     const dir = mkdtempSync(join(tmpdir(), 'task-output-'));
     const log = join(dir, 'out.log');
     writeFileSync(log, 'short log');
-    expect(await output(apiReading(log))).toEqual({ output: 'short log', truncated: false });
+    expect(await output(apiReading(log))).toEqual({ output: 'short log', from: 0, next: 9, size: 9 });
 
     writeFileSync(log, `start${'x'.repeat(300 * 1024)}end`);
     const long = await output(apiReading(log));
-    expect(long.truncated).toBe(true);
+    expect(long.from).toBeGreaterThan(0);
     expect(long.output.endsWith('end')).toBe(true);
     expect(long.output.startsWith('start')).toBe(false);
     rmSync(dir, { recursive: true, force: true });
   });
 
   test('is empty for a task with no log', async () => {
-    expect(await output(apiReading(undefined))).toEqual({ output: '', truncated: false });
+    expect(await output(apiReading(undefined))).toEqual({ output: '', from: 0, next: 0, size: 0 });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ClusterTaskDetail, ClusterTaskOutputResponse } from '@qqbot/api-types';
@@ -27,14 +27,17 @@ function apiWithChild(announced: unknown[], liveDependsOn: string[]): ClusterApi
   const cluster = {
     isStarted: () => true,
     getScheduler: () => ({
-      findTask: (id: string) => ({ id, jobId: 'job-1', status: 'running' }),
+      findTask: (id: string) => ({ id, jobId: 'job-1', status: 'running', output: 'live stdout' }),
       getChildTasks: () => [childTask('child-1')],
       routeMessage: () => ({ kind: 'refused', reason: 'stub' }),
       retryBlocker: () => 'stub',
       forkBlocker: () => null,
     }),
     getHub: () => ({
-      eventLog: { query: () => announced },
+      eventLog: {
+        query: () => announced,
+        taskEventsAfter: (taskId: string, afterSeq: number) => [{ seq: afterSeq + 1, taskId }],
+      },
       subscriptions: {
         of: () => ({ tasks: [], files: [], branch: false, dependsOn: liveDependsOn }),
       },
@@ -62,6 +65,18 @@ describe('GET /api/cluster/tasks/:id children', () => {
     expect(detail.children?.[0]?.dependsOn).toEqual(['task-b']);
   });
 
+  test("leaves out a running task's stdout, which /output serves by byte offset", async () => {
+    const detail = await taskDetail(apiWithChild([], []));
+    expect(detail.status).toBe('running');
+    expect(detail.output).toBeUndefined();
+  });
+
+  test('lists only the events past `after`', async () => {
+    const path = `/api/cluster/tasks/${ROOT_ID}/events`;
+    const response = await apiWithChild([], []).handle(path, new Request(`http://hub${path}?after=41`));
+    expect(await response?.json()).toEqual([{ seq: 42, taskId: ROOT_ID }]);
+  });
+
   test('reports no dependencies when it never had any', async () => {
     const announced = [{ data: { subscriptions: { tasks: [], files: ['src/**'], branch: false, dependsOn: [] } } }];
     const detail = await taskDetail(apiWithChild(announced, []));
@@ -69,7 +84,7 @@ describe('GET /api/cluster/tasks/:id children', () => {
   });
 });
 
-describe('GET /api/cluster/tasks/:id/output?full=1', () => {
+describe('GET /api/cluster/tasks/:id/output?from=&to=', () => {
   function apiReading(logPath: string | undefined): ClusterApi {
     const cluster = {
       isStarted: () => true,
@@ -84,37 +99,35 @@ describe('GET /api/cluster/tasks/:id/output?full=1', () => {
     return (await response?.json()) as ClusterTaskOutputResponse;
   }
 
-  test('returns the whole log where the default route returns only its end', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'task-output-full-'));
+  test('reads on from a cursor, so a reader only downloads what was appended', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'task-output-cursor-'));
     const log = join(dir, 'out.log');
-    const body = `start${'x'.repeat(600 * 1024)}end`;
-    writeFileSync(log, body);
+    writeFileSync(log, 'first\n');
 
-    const tail = await output(apiReading(log));
-    expect(tail.truncated).toBe(true);
-    expect(tail.output.length).toBe(256 * 1024);
-    expect(tail.output.startsWith('start')).toBe(false);
+    const first = await output(apiReading(log));
+    expect(first).toEqual({ output: 'first\n', from: 0, next: 6, size: 6 });
 
-    const full = await output(apiReading(log), '?full=1');
-    expect(full.truncated).toBe(false);
-    expect(full.output.length).toBe(body.length);
-    expect(full.output.startsWith('start')).toBe(true);
-    expect(full.output.endsWith('end')).toBe(true);
+    appendFileSync(log, 'second\n');
+    const second = await output(apiReading(log), `?from=${first.next}`);
+    expect(second).toEqual({ output: 'second\n', from: 6, next: 13, size: 13 });
 
+    expect(await output(apiReading(log), `?from=${second.next}`)).toEqual({ output: '', from: 13, next: 13, size: 13 });
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test('caps a log past 8 MiB at its last 8 MiB', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'task-output-full-'));
+  test('reads the range before a cached part with `to`, and cuts a long range at 8 MiB', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'task-output-range-'));
     const log = join(dir, 'out.log');
-    writeFileSync(log, `start${'y'.repeat(9 * 1024 * 1024)}end`);
+    const body = `start${'y'.repeat(9 * 1024 * 1024)}end`;
+    writeFileSync(log, body);
 
-    const full = await output(apiReading(log), '?full=1');
-    expect(full.truncated).toBe(true);
-    expect(full.output.length).toBe(8 * 1024 * 1024);
-    expect(full.output.startsWith('start')).toBe(false);
-    expect(full.output.endsWith('end')).toBe(true);
+    const head = await output(apiReading(log), '?from=0&to=5');
+    expect(head.output).toBe('start');
 
+    const long = await output(apiReading(log), '?from=0');
+    expect(long.output.length).toBe(8 * 1024 * 1024);
+    expect(long.next).toBe(8 * 1024 * 1024);
+    expect(long.size).toBe(body.length);
     rmSync(dir, { recursive: true, force: true });
   });
 });

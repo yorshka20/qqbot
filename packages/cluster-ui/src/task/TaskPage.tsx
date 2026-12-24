@@ -11,7 +11,7 @@ import {
   PinOff,
   Square,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { acknowledgeClusterTask, killClusterTask, landClusterJob } from '../api';
 import { useCluster } from '../app/ClusterData';
@@ -36,11 +36,11 @@ import { useIsMobile } from '../hooks/use-mobile';
 import { deliveryOf } from '../lib/delivery';
 import { readDetailOpen, rememberDetailOpen } from '../lib/memory';
 import { modelDisplayName } from '../lib/model';
-import { useOutput } from '../lib/outputs';
 import { PLANNING_STATE_LABEL, planningState } from '../lib/planning';
 import { homePath, parseOverlay, parseView, TASK_TABS, type TaskTab, taskPath, withOverlay } from '../lib/routes';
 import { type Run, resolveTemplate, runTimes, runTitle } from '../lib/runs';
 import { isLive, stageOfStatus } from '../lib/stage';
+import { outputTail } from '../lib/taskCache';
 import { pathOfRun } from '../lib/taskList';
 import { formatClock, formatSpan } from '../lib/time';
 import { useNow } from '../lib/useNow';
@@ -54,6 +54,7 @@ import { LogView } from './LogView';
 import { MessageComposer } from './MessageComposer';
 import { ResultTab } from './ResultTab';
 import { DeleteButton, ForkButton, RetryButton } from './TaskActions';
+import { useTaskConversation } from './taskConversations';
 import { useTaskDetail } from './useTaskDetail';
 
 const TAB_LABEL: Record<TaskTab, string> = { chat: '对话', topology: '拓扑', result: '结果' };
@@ -124,7 +125,8 @@ function TaskView({ taskId, workerId }: { taskId: string; workerId: string | nul
   const now = useNow();
   const { runs, loaded, templates, workerExits, refresh, reloadJob } = useCluster();
   const { task: detail, events, failed: loadFailed } = useTaskDetail(currentId);
-  const liveOutput = useOutput(currentId);
+  const heldOutput = useTaskConversation(currentId).output;
+  const liveOutput = useMemo(() => outputTail(heldOutput), [heldOutput]);
   const pinned = usePinned().has(taskId);
   const [detailOpen, setDetailOpen] = useState(readDetailOpen);
   const [sheetOpen, setSheetOpen] = useState(false);

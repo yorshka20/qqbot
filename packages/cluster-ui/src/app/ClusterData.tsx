@@ -4,6 +4,7 @@ import type {
   ClusterJobWithDetail,
   ClusterLock,
   ClusterStatusResponse,
+  ClusterTaskOutputEvent,
   ClusterTemplatesResponse,
   ClusterWorkerHistoryEntry,
   EnrichedWorkerRegistration,
@@ -24,12 +25,12 @@ import {
   listClusterWorkers,
 } from '../api';
 import { type CachedJobDetail, type ListedJob, loadJobDetail } from '../lib/jobCache';
-import { hasOutput, setOutput } from '../lib/outputs';
 import { buildRuns, type Run, type TaskRow } from '../lib/runs';
 import { toMs } from '../lib/time';
 import { useNow } from '../lib/useNow';
 import { mergeWorkers } from '../lib/workers';
 import { useClusterStream, useClusterStreamConnected, useRefreshOnClusterEvents } from '../stream/useClusterStream';
+import { taskStore } from '../task/taskConversations';
 
 const HISTORY_PAGE = 30;
 const FALLBACK_POLL_MS = 5000;
@@ -131,6 +132,8 @@ export function ClusterDataProvider({ children }: { children: ReactNode }) {
   const inFlight = useRef<Promise<void> | null>(null);
   const rerun = useRef(false);
   const running = useRef(new Set<string>());
+  /** Every task the last load listed, so a deleted job's runs can be dropped from the task store. */
+  const knownTasks = useRef<{ id: string; jobId: string }[]>([]);
   const historyLimitRef = useRef(historyLimit);
   historyLimitRef.current = historyLimit;
 
@@ -163,9 +166,6 @@ export function ClusterDataProvider({ children }: { children: ReactNode }) {
         for (const job of jobs) {
           for (const task of job?.tasks ?? []) {
             rows.set(task.id, { task, ticketId: job?.ticketId, planning: job?.planning, job: job ?? undefined });
-            if (task.output && !hasOutput(task.id)) {
-              setOutput(task.id, task.output);
-            }
           }
           for (const worker of job?.workers ?? []) {
             jobWorkers.push(worker);
@@ -181,11 +181,9 @@ export function ClusterDataProvider({ children }: { children: ReactNode }) {
         }
         for (const task of active) {
           rows.set(task.id, { ...rows.get(task.id), task });
-          if (task.output) {
-            setOutput(task.id, task.output);
-          }
         }
         running.current = new Set(active.filter((t) => t.status === 'running').map((t) => t.id));
+        knownTasks.current = [...rows.values()].map(({ task }) => ({ id: task.id, jobId: task.jobId }));
         setSnapshot({
           rows: [...rows.values()],
           help: helpHistory.filter((r) => r.status === 'pending'),
@@ -250,11 +248,18 @@ export function ClusterDataProvider({ children }: { children: ReactNode }) {
   useRefreshOnClusterEvents(REFRESH_EVENTS, refresh, started);
   useClusterStream((event, data) => {
     if (event === 'task_output') {
-      const { taskId, output } = data as { taskId: string; output: string };
-      setOutput(taskId, output);
+      const { taskId, bytes } = data as ClusterTaskOutputEvent;
+      taskStore.noteOutput(taskId, bytes);
       // Nothing on the stream announces a queued task starting; its first output is the signal.
       if (!running.current.has(taskId)) {
         void refresh();
+      }
+    }
+    if (event === 'task_deleted') {
+      const { taskId, jobId } = data as { taskId: string; jobId: string };
+      const ids = new Set([taskId, ...knownTasks.current.filter((t) => t.jobId === jobId).map((t) => t.id)]);
+      for (const id of ids) {
+        void taskStore.forget(id).catch(() => {});
       }
     }
   }, started);

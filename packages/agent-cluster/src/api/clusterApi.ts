@@ -18,8 +18,8 @@
  *   - GET  /api/cluster/jobs
  *   - GET  /api/cluster/jobs/:id
  *   - GET  /api/cluster/tasks
- *   - GET  /api/cluster/tasks/:id/events
- *   - GET  /api/cluster/tasks/:id/output  the end of the worker's stdout file
+ *   - GET  /api/cluster/tasks/:id/events  ?after=<seq>: only newer ones, oldest first
+ *   - GET  /api/cluster/tasks/:id/output  ?from=&to= byte offsets in the worker's stdout file; the end without them
  *   - GET  /api/cluster/events
  *   - GET  /api/cluster/locks
  *   - GET  /api/cluster/help
@@ -86,11 +86,9 @@ import { templateModel } from '../cluster/WorkerPool';
 import type { WorkerProbeResult } from '../cluster/WorkerProbe';
 import type { ProjectRegistry } from '../codingAgent/ProjectRegistry';
 import { errorResponse, jsonResponse } from './http';
+import { readLogSlice } from './logSlice';
 
 const API_PREFIX = '/api/cluster';
-const OUTPUT_TAIL_BYTES = 256 * 1024;
-/** `?full=1` cap: a whole log past this is still cut to its end. */
-const OUTPUT_FULL_BYTES = 8 * 1024 * 1024;
 
 const SSE_KEEPALIVE_MS = 30_000;
 
@@ -140,7 +138,7 @@ export class ClusterApi implements HubRoute {
    * Cap a task's `output` / `description` for the `/jobs/:id` list response.
    * The WebUI polls that route every 2s while a job row is expanded, so an
    * unbounded worker stdout would be re-sent in full on every tick; `GET
-   * /tasks/:id` (the single-task audit view) still returns the full record.
+   * /tasks/:id` returns the full record, a running task's stdout aside.
    */
   /** What a person can do with the task now: wake its session with a message, retry it, fork it. */
   private withActions(live: ClusterManager, task: TaskRecord): ClusterTask {
@@ -151,6 +149,18 @@ export class ClusterApi implements HubRoute {
       retry: toAction(scheduler.retryBlocker(task)),
       fork: toAction(scheduler.forkBlocker(task)),
     };
+  }
+
+  /**
+   * A running task's `output` is its worker's live stdout, which `/tasks/:id/output` serves by byte
+   * offset. Sent with the task record, every read of the task would carry the whole log again.
+   */
+  private withoutLiveStdout(task: ClusterTask): ClusterTask {
+    if (task.status !== 'running') {
+      return task;
+    }
+    const { output: _stdout, ...rest } = task;
+    return rest;
   }
 
   /**
@@ -291,7 +301,7 @@ export class ClusterApi implements HubRoute {
           live
             .getScheduler()
             .getActiveTasks()
-            .map((t) => this.withActions(live, t)),
+            .map((t) => this.withoutLiveStdout(this.withActions(live, t))),
         );
 
       case '/events': {
@@ -372,32 +382,34 @@ export class ClusterApi implements HubRoute {
           const subscriptions = live.getHub().subscriptions.of(task.id);
           const subscribed = subscriptions.tasks.length > 0 || subscriptions.files.length > 0 || subscriptions.branch;
           return jsonResponse<ClusterTaskDetail>({
-            ...this.withActions(live, task),
+            ...this.withoutLiveStdout(this.withActions(live, task)),
             children: children.length > 0 ? children.map((child) => this.withDependsOn(live, child)) : undefined,
             subscriptions: subscribed ? subscriptions : undefined,
           });
         }
 
-        // /tasks/:id/output — the end of the worker's stdout file, or the whole file with `?full=1`
+        // /tasks/:id/output — a byte range of the worker's stdout file, the end of it by default
         const outputMatch = subPath.match(/^\/tasks\/([^/]+)\/output$/);
         if (outputMatch) {
           const task = live.getScheduler().findTask(outputMatch[1]);
           if (!task) return errorResponse('Task not found', 404);
           const log = task.logPath ? Bun.file(task.logPath) : null;
           if (!log || !(await log.exists())) {
-            return jsonResponse<ClusterTaskOutputResponse>({ output: '', truncated: false });
+            return jsonResponse<ClusterTaskOutputResponse>({ output: '', from: 0, next: 0, size: 0 });
           }
-          const cap = url.searchParams.get('full') === '1' ? OUTPUT_FULL_BYTES : OUTPUT_TAIL_BYTES;
-          return jsonResponse<ClusterTaskOutputResponse>({
-            output: await log.slice(-cap).text(),
-            truncated: log.size > cap,
-          });
+          return jsonResponse<ClusterTaskOutputResponse>(
+            await readLogSlice(log, byteOffset(url.searchParams.get('from')), byteOffset(url.searchParams.get('to'))),
+          );
         }
 
         // /tasks/:id/events
         const taskEventsMatch = subPath.match(/^\/tasks\/([^/]+)\/events$/);
         if (taskEventsMatch) {
-          const events = live.getHub().eventLog.query({ taskId: taskEventsMatch[1] });
+          const after = url.searchParams.get('after');
+          const events =
+            after === null
+              ? live.getHub().eventLog.query({ taskId: taskEventsMatch[1] })
+              : live.getHub().eventLog.taskEventsAfter(taskEventsMatch[1], Number.parseInt(after, 10) || 0);
           return jsonResponse<ClusterEventListResponse>(events);
         }
 
@@ -694,6 +706,12 @@ export class ClusterApi implements HubRoute {
       },
     });
   }
+}
+
+/** A `from` / `to` query parameter; unset or not a number means the parameter was not given. */
+function byteOffset(raw: string | null): number | undefined {
+  const value = raw === null ? Number.NaN : Number.parseInt(raw, 10);
+  return Number.isFinite(value) ? value : undefined;
 }
 
 function toAction(blocker: string | null): ClusterTaskAction {

@@ -985,9 +985,10 @@ GET  /api/cluster/status           → 集群总览，含 `worktrees`：每项�
 GET  /api/cluster/workers          → worker 列表和状态
 GET  /api/cluster/jobs             → job 列表（分页、过滤）
 GET  /api/cluster/jobs/:id         → 单个 job 详情，含 `integrationBranch`；内存窗口（7 天）外的 job 从数据库读
-GET  /api/cluster/tasks            → task 列表（分页、过滤）
-GET  /api/cluster/tasks/:id        → 单个 task 详情 + 完整日志，含 `branch` / `worktreePath` / `mergedAt`，有活跃订阅时含 `subscriptions`
-GET  /api/cluster/tasks/:id/events → 该 task 的事件流
+GET  /api/cluster/tasks            → 未结束的 task；running 的不带 `output`（stdout 走 /output）
+GET  /api/cluster/tasks/:id        → 单个 task 详情，含 `branch` / `worktreePath` / `mergedAt`，有活跃订阅时含 `subscriptions`；running 时不带 `output`
+GET  /api/cluster/tasks/:id/events → 该 task 的事件，新的在前；`?after=<seq>` 只给 seq 更大的，旧的在前
+GET  /api/cluster/tasks/:id/output → worker stdout 文件的一段：`?from=&to=` 字节偏移，不给 `from` 是文件末尾 256 KiB
 GET  /api/cluster/events           → 全局事件流（分页）
 GET  /api/cluster/locks            → 当前活跃的文件锁
 GET  /api/cluster/help             → 待处理的 help request 列表
@@ -1029,6 +1030,14 @@ data: {"taskId":"task-002","jobId":"job-001","subscriptions":{"tasks":["task-001
 ```
 
 `task_deleted`（`{ taskId, jobId }`）在删除一个根任务后广播。
+
+`task_output`（`{ taskId, workerId, bytes }`）在 worker stdout 增长时最多每 2 秒发一次，只带文件大小，不带内容。
+
+**增量读取。** 一个 task 的两部分都只增不改：事件的 seq 单调增长、写库后 `append` 才返回；stdout 文件跨多次运行只追加，
+删除 task 时才删。所以两者各有一个游标：事件是最大的 seq（`/events?after=`），stdout 是字节偏移（`/output?from=`，
+响应的 `next` 就是下一次的 `from`，偏移总落在 UTF-8 字符之间，一次最多 8 MiB）。控制台把每个 task 的事件和 stdout
+（最多 8 MiB，超出丢开头）连同两个游标存在 IndexedDB（`cluster-ui/src/lib/taskStore.ts`），再打开同一个 task 先显示存下的，
+只向 daemon 要游标之后的部分；`task_output` 只让正在显示的 task 去读新增的字节。
 
 `task_subscribed` 带变更后的完整订阅集合，客户端直接替换。订阅行随 worker 退出删除，同名事件留在 `/tasks/:id/events`，已结束任务的依赖边从那里读。
 

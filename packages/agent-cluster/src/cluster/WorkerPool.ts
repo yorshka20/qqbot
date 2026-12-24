@@ -50,8 +50,8 @@ import {
  */
 export type TaskCompletedCallback = (task: TaskRecord) => void | Promise<void>;
 
-/** Throttled notification of new stdout while a worker runs. */
-export type TaskProgressCallback = (task: TaskRecord) => void | Promise<void>;
+/** Throttled notification of new stdout while a worker runs; `logBytes` is the stdout file's size. */
+export type TaskProgressCallback = (task: TaskRecord, logBytes: number) => void | Promise<void>;
 
 /** A durable field of a running task changed (pid, log path, session id) and should be persisted. */
 export type TaskUpdatedCallback = (task: TaskRecord) => void;
@@ -852,7 +852,7 @@ export class WorkerPool {
           }
         }
       },
-      (text) => {
+      (text, logBytes) => {
         worker.lastStdoutActivity = Date.now();
         worker.nudgedAt = null;
         if (!task) return;
@@ -860,7 +860,7 @@ export class WorkerPool {
         const now = Date.now();
         if (this.taskProgressCallback && now - lastProgress >= 2000) {
           lastProgress = now;
-          Promise.resolve(this.taskProgressCallback(task)).catch((err) =>
+          Promise.resolve(this.taskProgressCallback(task, logBytes)).catch((err) =>
             logger.warn(`[WorkerPool] taskProgressCallback threw for worker ${worker.id}:`, err),
           );
         }

@@ -1,14 +1,14 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getClusterTaskOutput } from '../api';
 import { Button } from '../components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { logLines } from '../lib/logs';
-import { hasOutput, OUTPUT_TAIL_CHARS, setOutput, useOutput } from '../lib/outputs';
+import { OUTPUT_TAIL_CHARS, outputTail } from '../lib/taskCache';
 import { parseTranscript } from '../lib/transcript';
 import { cn } from '../lib/utils';
 import { TranscriptRow } from './TranscriptRow';
+import { taskStore, useTaskConversation } from './taskConversations';
 
 const AT_BOTTOM_SLACK_PX = 32;
 
@@ -25,31 +25,12 @@ export function LogView({
   logPath?: string;
   className?: string;
 }) {
-  const raw = useOutput(taskId);
-  const [reading, setReading] = useState(!live && raw === '');
+  const conversation = useTaskConversation(taskId);
+  const raw = useMemo(() => outputTail(conversation.output), [conversation.output]);
+  const reading = !conversation.synced && raw === '';
   useEffect(() => {
-    if (live || hasOutput(taskId)) {
-      setReading(false);
-      return;
-    }
-    let cancelled = false;
-    setReading(true);
-    getClusterTaskOutput(taskId)
-      .then(({ output }) => {
-        if (!cancelled && output) {
-          setOutput(taskId, output);
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) {
-          setReading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [taskId, live]);
+    void taskStore.sync(taskId).catch(() => {});
+  }, [taskId]);
   const lines = useMemo(() => logLines(raw), [raw]);
   const entries = useMemo(() => parseTranscript(raw), [raw]);
   const [mode, setMode] = useState<Mode>('readable');

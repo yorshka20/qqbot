@@ -4,7 +4,7 @@ import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'reac
 import { useCluster } from '../app/ClusterData';
 import { Button } from '../components/ui/button';
 import { buildConversation, type ConversationEntry, foldConversation } from '../lib/conversation';
-import { useOutput } from '../lib/outputs';
+import { outputTail } from '../lib/taskCache';
 import { EndCard } from './cards/EndCard';
 import { OwnerCard } from './cards/OwnerCard';
 import { QuestionCard } from './cards/QuestionCard';
@@ -12,6 +12,7 @@ import { ReportCard } from './cards/ReportCard';
 import { SpawnCard } from './cards/SpawnCard';
 import { SystemLine } from './cards/SystemLine';
 import { WorkerCard } from './cards/WorkerCard';
+import { useTaskConversation } from './taskConversations';
 import { useLiveSays } from './useLiveSays';
 
 const AT_BOTTOM_SLACK_PX = 48;
@@ -49,7 +50,8 @@ export function ConversationStream({
   now: number;
 }) {
   const { loaded, help, helpHistory, workerExits } = useCluster();
-  const live = useOutput(task.id);
+  const held = useTaskConversation(task.id).output;
+  const live = useMemo(() => outputTail(held), [held]);
   const output = live || task.output;
   const liveSays = useLiveSays(task.id, events);
   const [opened, setOpened] = useState<Set<string>>(() => new Set());

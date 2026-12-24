@@ -155,7 +155,22 @@ export class EventLog {
       .query(`SELECT * FROM cluster_events ${where} ORDER BY seq DESC LIMIT ? OFFSET ?`)
       .all(...params, limit, offset) as Array<Record<string, unknown>>;
 
-    return rows.map((row) => ({
+    return rows.map((row) => this.toEntry(row));
+  }
+
+  /**
+   * Every event of a task with a seq above `afterSeq`, oldest first. Seqs only grow and each event is
+   * written before `append` returns, so a reader that keeps the largest seq it saw misses none.
+   */
+  taskEventsAfter(taskId: string, afterSeq: number): EventEntry[] {
+    const rows = this.db
+      .query('SELECT * FROM cluster_events WHERE taskId = ? AND seq > ? ORDER BY seq ASC')
+      .all(taskId, afterSeq) as Array<Record<string, unknown>>;
+    return rows.map((row) => this.toEntry(row));
+  }
+
+  private toEntry(row: Record<string, unknown>): EventEntry {
+    return {
       seq: row.seq as number,
       timestamp: row.timestamp as number,
       // Older rows that haven't been backfilled (or pre-migration in-memory
@@ -168,7 +183,7 @@ export class EventLog {
       data: JSON.parse(row.data as string),
       jobId: row.jobId as string | undefined,
       taskId: row.taskId as string | undefined,
-    }));
+    };
   }
 
   /**

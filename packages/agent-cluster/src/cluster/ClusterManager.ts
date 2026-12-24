@@ -83,10 +83,9 @@ export class ClusterManager {
 
     this.workerPool.setTaskOpenWorkCallback((task) => this.scheduler.hasOpenWork(task));
 
-    this.workerPool.setTaskProgressCallback((task) => {
+    this.workerPool.setTaskProgressCallback((task, logBytes) => {
       this.scheduler.flushRunningTaskOutput(task);
-      // Broadcast intermediate output so WebUI can show live worker progress
-      this.hub.broadcastTaskOutput(task.id, task.workerId, task.output);
+      this.hub.broadcastTaskOutput({ taskId: task.id, workerId: task.workerId, bytes: logBytes });
     });
 
     // Wire hub_report callback (Phase 2 round 2, agent-cluster.md §2.3):

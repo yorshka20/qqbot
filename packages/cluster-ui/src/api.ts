@@ -82,7 +82,7 @@ function post<T>(action: string, path: string, body?: unknown): Promise<T> {
 function query(params: Record<string, string | number | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value) {
+    if (value !== undefined && value !== '') {
       search.set(key, String(value));
     }
   }
@@ -106,12 +106,12 @@ export function landClusterJob(jobId: string): Promise<ClusterJobLandResponse> {
   return post('Land cluster job', `${CLUSTER}/jobs/${encodeURIComponent(jobId)}/land`);
 }
 
-/** The end of a worker's stdout, which outlives the worker. `full` reads the whole file up to 8 MiB. */
-export function getClusterTaskOutput(taskId: string, opts?: { full?: boolean }): Promise<ClusterTaskOutputResponse> {
-  return request(
-    'Read cluster task output',
-    `${CLUSTER}/tasks/${encodeURIComponent(taskId)}/output${query({ full: opts?.full ? 1 : undefined })}`,
-  );
+/** A byte range of a worker's stdout file, which outlives the worker; without `from`, its end. */
+export function getClusterTaskOutput(
+  taskId: string,
+  range: { from?: number; to?: number } = {},
+): Promise<ClusterTaskOutputResponse> {
+  return request('Read cluster task output', `${CLUSTER}/tasks/${id(taskId)}/output${query(range)}`);
 }
 
 export function startCluster(): Promise<ClusterStartedResponse> {
@@ -159,8 +159,9 @@ export function getClusterTask(taskId: string): Promise<ClusterTaskDetail> {
   return request('Get cluster task', `${CLUSTER}/tasks/${id(taskId)}`);
 }
 
-export function getClusterTaskEvents(taskId: string): Promise<ClusterEventListResponse> {
-  return request('Get task events', `${CLUSTER}/tasks/${id(taskId)}/events`);
+/** The task's events with a seq above `after`, oldest first. */
+export function getClusterTaskEventsAfter(taskId: string, after: number): Promise<ClusterEventListResponse> {
+  return request('Get task events', `${CLUSTER}/tasks/${id(taskId)}/events${query({ after })}`);
 }
 
 export function listClusterLocks(): Promise<ClusterLock[]> {

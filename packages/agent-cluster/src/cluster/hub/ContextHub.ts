@@ -36,6 +36,7 @@ import type { Database } from 'bun:sqlite';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import type { ClusterTaskOutputEvent } from '@qqbot/api-types';
 import { getRepoRoot, logger, randomUUID } from '@qqbot/shared';
 import type { MessageRoute } from '../ClusterScheduler';
 import type { ClusterConfig } from '../config';
@@ -1537,12 +1538,11 @@ export class ContextHub {
   }
 
   /**
-   * Broadcast intermediate worker output via SSE so the WebUI can show
-   * live progress. Called from ClusterManager's taskProgressCallback.
+   * Tell SSE clients a worker's stdout grew. Only the size goes out: a client that shows the task
+   * reads the new bytes from `/tasks/:id/output?from=`, and the others need not download them.
    */
-  broadcastTaskOutput(taskId: string, workerId: string | undefined, output: string | undefined): void {
-    if (!output) return;
-    this.broadcastSSE('task_output', { taskId, workerId, output });
+  broadcastTaskOutput(event: ClusterTaskOutputEvent): void {
+    this.broadcastSSE('task_output', event);
   }
 
   // ── SSE ──

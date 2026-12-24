@@ -305,7 +305,10 @@ export interface ReportEventData {
   detail?: ReportEventDetail;
 }
 
-/** `GET /api/cluster/events` and `/tasks/:id/events` — a bare array, not a page. */
+/**
+ * `GET /api/cluster/events` and `/tasks/:id/events` — a bare array, not a page. Newest first, except
+ * `/tasks/:id/events?after=<seq>`: every event of the task with a larger seq, oldest first.
+ */
 export type ClusterEventListResponse = ClusterEventEntry[];
 
 /** `GET /api/cluster/jobs/:id` */
@@ -376,10 +379,28 @@ export interface ClusterJobSubmitBody {
   maxChildren?: number;
 }
 
-/** `GET /api/cluster/tasks/:id/output`: the end of the worker's stdout file, which outlives the worker. */
+/**
+ * `GET /api/cluster/tasks/:id/output?from=<byte>&to=<byte>`: a slice of the worker's stdout file, which
+ * outlives the worker and is only ever appended to, so a byte offset is a cursor: read on with
+ * `?from=<next>`. Without `from` the slice is the end of the file. One response carries at most 8 MiB;
+ * a slice cut short ends before `to`. Offsets always fall between UTF-8 characters.
+ */
 export interface ClusterTaskOutputResponse {
   output: string;
-  truncated: boolean;
+  /** Byte offset in the file where `output` starts. */
+  from: number;
+  /** Byte offset where `output` ends: the `from` of the next read. */
+  next: number;
+  /** The file's size when it was read. */
+  size: number;
+}
+
+/** SSE `task_output`: the worker's stdout grew. The text itself is read from `/tasks/:id/output`. */
+export interface ClusterTaskOutputEvent {
+  taskId: string;
+  workerId?: string;
+  /** The stdout file's size now. */
+  bytes: number;
 }
 
 /** `POST /api/cluster/jobs/:id/land`. `landed` is false when there was nothing to land or `error` says why it failed. */

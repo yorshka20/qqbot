@@ -25,14 +25,18 @@ describe('LogTail', () => {
     if (initial !== undefined) writeFileSync(path, initial);
     const lines: string[] = [];
     const chunks: string[] = [];
+    const sizes: number[] = [];
     const tail = new LogTail(
       path,
       (line) => lines.push(line),
-      (text) => chunks.push(text),
+      (text, size) => {
+        chunks.push(text);
+        sizes.push(size);
+      },
       INTERVAL_MS,
     );
     tails.push(tail);
-    return { path, tail, lines, chunks };
+    return { path, tail, lines, chunks, sizes };
   }
 
   afterEach(() => {
@@ -41,7 +45,7 @@ describe('LogTail', () => {
   });
 
   test('splits appended text into lines and keeps a half line until it is finished', async () => {
-    const { path, tail, lines, chunks } = setup();
+    const { path, tail, lines, chunks, sizes } = setup();
     tail.start(0);
 
     appendFileSync(path, 'first\nsecond part ');
@@ -53,6 +57,7 @@ describe('LogTail', () => {
     await waitFor(() => chunks.length === 2);
     expect(lines).toEqual(['first', 'second part continues', 'third']);
     expect(chunks.join('')).toBe('first\nsecond part continues\nthird\n');
+    expect(sizes).toEqual([18, 34]);
   });
 
   test('a half line is also kept across more than one poll', async () => {
